@@ -411,20 +411,17 @@ def _mitered_vertices(
     return out
 
 
-def _satisfies_halfplanes(
+def _valid_mitered_offset(
     vertices: Sequence[Point],
     lines: Sequence[tuple[float, float, float, float]],
 ) -> bool:
-    """True when every vertex lies on or inside every offset half-plane.
-
-    A mitered offset is the true inward offset of a convex ring only when no
-    offset edge is eliminated; an eliminated edge leaves its mitered vertices
-    outside some other offset half-plane. The tolerance scales with the ring
-    so float noise never counts as a violation, while a genuinely eliminated
-    edge (a setback past half a dimension) violates by metres.
-    """
+    """Each mitered edge must advance along its source edge and stay inside all cuts."""
     metric = coordinate_tolerance(*vertices)
-    for px, py, dx, dy in lines:
+    for i, (px, py, dx, dy) in enumerate(lines):
+        start = vertices[i]
+        end = vertices[(i + 1) % len(vertices)]
+        if dx * (end[0] - start[0]) + dy * (end[1] - start[1]) <= 0:
+            return False
         length = math.hypot(dx, dy)
         tolerance = metric * length
         for vx, vy in vertices:
@@ -521,7 +518,7 @@ def offset_ring_inward(ring: Sequence[Point], distances: Sequence[float]) -> Rin
         lines.append((x1 + d * nx, y1 + d * ny, dx, dy))
 
     miters = _mitered_vertices(lines)
-    clipped = not _satisfies_halfplanes(miters, lines)
+    clipped = not _valid_mitered_offset(miters, lines)
     vertices = _clip_to_halfplanes(pts[:-1], lines) if clipped else miters
     out: list[Point] = []
     for p in vertices:

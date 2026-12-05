@@ -219,10 +219,13 @@ def test_micrometre_setback_excess_cannot_invert_both_axes():
         compute_envelope(parcel, SetbackSpec(front=25.000001, rear=25.000001, side=15.000001))
 
 
-def test_setback_just_past_chamfer_elimination_clips_the_corner():
+@pytest.mark.parametrize("origin", [(0, 0), NORTH, SOUTH])
+@pytest.mark.parametrize("overshoot", [1.5, 1000])
+def test_setback_just_past_chamfer_elimination_clips_the_corner(origin, overshoot):
     chamfer = [(0, 0), (28, 0), (30, 2), (30, 50), (0, 50), (0, 0)]
-    parcel = Parcel.from_rings("chamfer", [_place(chamfer, NORTH)])
-    inset = 2 / (2 - math.sqrt(2)) + 2e-6
+    parcel = Parcel.from_rings("chamfer", [_place(chamfer, origin)])
+    inset = 2 / (2 - math.sqrt(2)) + overshoot * geometry.coordinate_tolerance(*parcel.rings[0])
     envelope = compute_envelope(parcel, SetbackSpec(uniform=inset))
     assert len(envelope.rings[0]) == 5
+    assert not geometry.ring_self_intersects(envelope.rings[0])
     assert envelope.area == pytest.approx((30 - 2*inset) * (50 - 2*inset), abs=1e-6)
