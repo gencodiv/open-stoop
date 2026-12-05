@@ -211,3 +211,18 @@ def test_rotated_setbacks_must_leave_resolvable_width(origin, angle):
         compute_envelope(parcel, SetbackSpec(uniform=15))
     envelope = compute_envelope(parcel, SetbackSpec(uniform=14.9995))
     assert envelope.area == pytest.approx(0.001 * 20.001, abs=1e-6)
+
+
+def test_micrometre_setback_excess_cannot_invert_both_axes():
+    parcel = Parcel.from_rings("lot", [_place(RECT, SOUTH)])
+    with pytest.raises(EnvelopeError, match="empty"):
+        compute_envelope(parcel, SetbackSpec(front=25.000001, rear=25.000001, side=15.000001))
+
+
+def test_setback_just_past_chamfer_elimination_clips_the_corner():
+    chamfer = [(0, 0), (28, 0), (30, 2), (30, 50), (0, 50), (0, 0)]
+    parcel = Parcel.from_rings("chamfer", [_place(chamfer, NORTH)])
+    inset = 2 / (2 - math.sqrt(2)) + 2e-6
+    envelope = compute_envelope(parcel, SetbackSpec(uniform=inset))
+    assert len(envelope.rings[0]) == 5
+    assert envelope.area == pytest.approx((30 - 2*inset) * (50 - 2*inset), abs=1e-6)

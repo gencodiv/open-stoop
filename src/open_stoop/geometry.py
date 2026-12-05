@@ -414,7 +414,6 @@ def _mitered_vertices(
 def _satisfies_halfplanes(
     vertices: Sequence[Point],
     lines: Sequence[tuple[float, float, float, float]],
-    diameter: float,
 ) -> bool:
     """True when every vertex lies on or inside every offset half-plane.
 
@@ -427,7 +426,7 @@ def _satisfies_halfplanes(
     metric = coordinate_tolerance(*vertices)
     for px, py, dx, dy in lines:
         length = math.hypot(dx, dy)
-        tolerance = metric * length * max(1.0, diameter)
+        tolerance = metric * length
         for vx, vy in vertices:
             side = dx * (vy - py) - dy * (vx - px)
             if side < -tolerance:
@@ -465,14 +464,6 @@ def _clip_halfplane(
             t = ds / (ds - de)
             out.append((s[0] + t * (e[0] - s[0]), s[1] + t * (e[1] - s[1])))
     return out
-
-
-def _ring_diameter(points: Sequence[Point]) -> float:
-    best = 0.0
-    for i in range(len(points)):
-        for j in range(i + 1, len(points)):
-            best = max(best, math.hypot(points[i][0] - points[j][0], points[i][1] - points[j][1]))
-    return best
 
 
 def _clip_to_halfplanes(
@@ -529,9 +520,8 @@ def offset_ring_inward(ring: Sequence[Point], distances: Sequence[float]) -> Rin
         d = dists[i]
         lines.append((x1 + d * nx, y1 + d * ny, dx, dy))
 
-    diameter = _ring_diameter(pts[:-1])
     miters = _mitered_vertices(lines)
-    clipped = not _satisfies_halfplanes(miters, lines, diameter)
+    clipped = not _satisfies_halfplanes(miters, lines)
     vertices = _clip_to_halfplanes(pts[:-1], lines) if clipped else miters
     out: list[Point] = []
     for p in vertices:
