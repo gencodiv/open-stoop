@@ -281,6 +281,7 @@ def rings_overlap(a: Sequence[Point], b: Sequence[Point]) -> bool:
 
 
 def points_equal(a: Point, b: Point, eps: float = EPS) -> bool:
+    """True when ``a`` and ``b`` coincide within the tolerance."""
     return math.hypot(a[0] - b[0], a[1] - b[1]) <= eps
 
 
@@ -378,6 +379,21 @@ def _ring_diameter(points: Sequence[Point]) -> float:
     return best
 
 
+def _clip_to_halfplanes(
+    points: Sequence[Point], lines: Sequence[tuple[float, float, float, float]]
+) -> list[Point]:
+    clipped = list(points)
+    for line in lines:
+        if not clipped:
+            break
+        clipped = _clip_halfplane(clipped, line)
+    return clipped
+
+
+class EmptyOffsetError(ValueError):
+    """The offset half-planes intersect in nothing: no buildable area."""
+
+
 def offset_ring_inward(ring: Sequence[Point], distances: Sequence[float]) -> Ring:
     """Offset a closed ring inward by one distance per edge.
 
@@ -431,18 +447,7 @@ def offset_ring_inward(ring: Sequence[Point], distances: Sequence[float]) -> Rin
     if len(deduped) > 1 and points_equal(deduped[0], deduped[-1], eps=1e-9 * scale):
         deduped.pop()
     if len(deduped) < 3 or abs(signed_area(deduped + [deduped[0]])) <= EPS:
-        raise ValueError("setbacks empty the envelope")
+        raise EmptyOffsetError("setbacks empty the envelope")
     start = min(range(len(deduped)), key=lambda i: (deduped[i][0], deduped[i][1]))
     out = deduped[start:] + deduped[:start]
     return out + [out[0]]
-
-
-def _clip_to_halfplanes(
-    points: Sequence[Point], lines: Sequence[tuple[float, float, float, float]]
-) -> list[Point]:
-    clipped = list(points)
-    for line in lines:
-        if not clipped:
-            break
-        clipped = _clip_halfplane(clipped, line)
-    return clipped

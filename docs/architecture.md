@@ -19,12 +19,14 @@ judged against the rules.
 Five invariants make the model honest. A parcel fails at I1. A massing fails at
 I2 through I5. Floating point comparisons use a tolerance of `1e-6`.
 
-- I1. Valid parcel. There is at least one ring; every ring is closed, no edge
-  has zero length, no ring self-intersects, every ring has non-zero area, and
-  no two exterior rings overlap (they may touch only at isolated vertices).
-  Rings may be clockwise or counter-clockwise and are normalized to
-  counter-clockwise; collinear intermediate vertices are dropped without
-  changing the geometry.
+- I1. Valid parcel. There is at least one ring; every ring is closed, has
+  only finite coordinates, no edge has zero length, no ring self-intersects,
+  every ring has non-zero area, and no two exterior rings overlap (they may
+  touch only at isolated vertices). Rings may be clockwise or counter-clockwise
+  and are normalized to counter-clockwise; collinear intermediate vertices are
+  dropped without changing the geometry. Either step can move the input's
+  first edge, so the ring is rotated back afterwards: edge 0 is the front by
+  contract, and per-role setbacks bind to the sides the user meant.
 - I2. Setback containment. Every block lies fully inside the buildable
   envelope. Area alone does not prove this; the engine does real in-polygon
   containment, not a rectangle-equivalent estimate.
@@ -40,6 +42,10 @@ value at or below 1.0 is compliant.
 Geometry predicates use a tolerance of `1e-9` and compliance checks a tolerance
 of `1e-6`, so a value exactly at its limit counts as compliant.
 
+Shoelace products are computed on coordinates shifted by the first vertex, so
+area stays accurate for rings far from the origin (a UTM parcel near
+(668000, 4542000) would otherwise lose centimetres to cancellation).
+
 Floor counts are computed with `floor(numerator / denominator)` after snapping
 quotients that are within `1e-9` of an integer up to that integer. Zoning
 numbers are entered as decimals but stored as binary floats, so an
@@ -53,17 +59,28 @@ Axis-aligned rectangle detection in the generators matches corners with a
 can land two corners a hair apart on a shared axis (for example `4.9` versus
 `4.899999999999999`).
 
+The buildable envelope is the exact intersection of the per-edge offset
+half-planes. When no offset edge is eliminated this equals the mitered offset
+and is returned verbatim; when an edge is eliminated (a setback that eats a
+whole side, or one past half a dimension) the mitered vertices fall outside
+the half-planes and the intersection is computed by convex clipping instead.
+An empty intersection is an error, not a phantom envelope.
+
 ## Generation and comparison
 
 1. Validate the parcel against I1.
 2. Compute the buildable envelope from the setbacks.
 3. Generate the family. `maximum-envelope` is the reference box; `slab`
    maximises coverage; `tower` maximises height. `slab` and `tower` are
-   produced only for an axis-aligned rectangular envelope. Floors derive from
-   the FAR target with `floors = floor(max_gfa / footprint)` so a massing
-   cannot overshoot FAR. A member that cannot be generated under the rules
-   (for example a tower when `hmaks` is below one floor) is omitted rather than
-   failing the whole family; `maximum-envelope` is always present.
+   produced only for an axis-aligned rectangular envelope. All three rules
+   bind every member. The slab footprint is capped by TAKS, by the envelope
+   and by the FAR budget itself, and its storeys by Hmaks. The tower takes
+   the Hmaks storey count and a continuous footprint bounded by the FAR share
+   of one floor, TAKS and the envelope. On a multipart envelope the GFA
+   budget is divided between the parts in proportion to footprint, never
+   granted to each part in full. A member that cannot be generated under the
+   rules (for example a tower when `hmaks` is below one floor) is omitted
+   rather than failing the whole family; `maximum-envelope` is always present.
 4. Check every massing against I2 through I5. A failing massing is reported,
    never silently patched.
 5. Compare any two reports with the binding constraint named.
@@ -73,8 +90,11 @@ can land two corners a hair apart on a shared axis (for example `4.9` versus
 The engine is planar and works in local metres. It does no reprojection and
 accepts no curved rings. The planar JSON document declares its frame; RFC 7946
 GeoJSON is emitted only through a real CRS transform. A declared `srid` is
-verified when the scenario loads and must be a projected metre CRS. See
-`ADR/0002-coordinate-systems.md`.
+verified when the scenario loads and must be a projected metre CRS: both
+horizontal axes must be metres, and a compound projected+vertical CRS (for
+example `EPSG:32635+5773` or `EPSG:7405`) is refused. A transform that fails
+or returns non-finite coordinates is refused with a clean error before any
+output is written. See `ADR/0002-coordinate-systems.md`.
 
 ## Limitations
 

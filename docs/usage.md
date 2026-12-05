@@ -39,9 +39,10 @@ side, edge 2 the rear and edge 3 the secondary front (defaulting to the side
 value).
 
 Rings may be clockwise or counter-clockwise; the engine normalizes them to
-counter-clockwise. Collinear intermediate vertices are dropped automatically, so
+counter-clockwise, and the input's first edge stays the front across that
+normalization. Collinear intermediate vertices are dropped automatically, so
 a rectangle described with an extra point on an edge parses the same as the
-plain rectangle. A ring must be closed (first and last vertex equal), have no
+plain rectangle, including a ring that starts on such a point. A ring must be closed (first and last vertex equal), have no
 zero-length edge, not self-intersect, and have non-zero area. Two exterior
 rings must not overlap (they may touch only at isolated vertices). A scenario
 with malformed JSON, non-finite or non-numeric values, an unknown setback key,
@@ -79,11 +80,14 @@ footprints from the coordinates rather than trusting the printed numbers.
 
 The planar JSON document declares `coordinate_system` and is not RFC 7946
 GeoJSON. RFC 7946 GeoJSON is produced only with `--geojson --crs EPSG:xxxx`,
-which runs a real transform through pyproj. The CRS must be a projected,
-metre CRS: geographic (for example `EPSG:4326`, `OGC:CRS84`), geographic-3D
-(`EPSG:4979`), vertical-only (`EPSG:5773`) and compound (`EPSG:4326+5773`) CRS
-are refused because they would label metre coordinates as degrees. Without a
-CRS the command refuses rather than labelling metre coordinates as degrees. A
+which runs a real transform through pyproj. The CRS must be a single projected
+CRS with both horizontal axes in metres: geographic (for example `EPSG:4326`,
+`OGC:CRS84`), geographic-3D (`EPSG:4979`), vertical-only (`EPSG:5773`) and
+compound CRS (`EPSG:4326+5773`, and projected+vertical compounds such as
+`EPSG:32635+5773` or `EPSG:7405`) are refused. A transform that fails or
+returns non-finite coordinates (a parcel outside the projection domain) is
+refused with a clean error before any output is written. Without a CRS the
+command refuses rather than labelling metre coordinates as degrees. A
 parcel with several exterior rings is emitted as an RFC 7946 `MultiPolygon`,
 never as a polygon with holes.
 

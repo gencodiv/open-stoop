@@ -26,11 +26,11 @@ def compute_envelope(parcel: Parcel, setbacks: SetbackSpec) -> BuildableEnvelope
         distances = setbacks.edge_distances(ring)
         try:
             offset = geometry.offset_ring_inward(ring, distances)
+        except geometry.EmptyOffsetError as exc:
+            raise EnvelopeError(
+                "setback envelope is empty: the setbacks leave no buildable area"
+            ) from exc
         except ValueError as exc:
-            if "empty" in str(exc):
-                raise EnvelopeError(
-                    "setback envelope is empty: the setbacks leave no buildable area"
-                ) from exc
             raise EnvelopeError(f"could not offset parcel: {exc}") from exc
         offset_rings.append(offset)
 
