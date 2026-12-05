@@ -1,0 +1,71 @@
+# Usage
+
+## Install
+
+Python 3.10 or newer.
+
+```
+pip install .            # core, standard library only
+pip install ".[test]"    # adds pytest for the test suite
+pip install ".[geo]"     # adds pyproj for the GeoJSON transform path
+```
+
+The install provides the `parcelmassing` command.
+
+## Scenario input
+
+A scenario is a JSON document. Coordinates are local planar metres.
+
+```json
+{
+  "format": "parcelmassing-scenario",
+  "version": 1,
+  "coordinate_system": {"type": "local_planar", "unit": "metre"},
+  "parcel": {
+    "label": "30x50 rectangular parcel",
+    "rings": [[[0, 0], [30, 0], [30, 50], [0, 50], [0, 0]]]
+  },
+  "setbacks": {"uniform": 5.0},
+  "zoning": {"taks": 0.40, "kaks": 2.00, "hmaks": 21.0, "floor_height": 3.5}
+}
+```
+
+`taks` is the coverage ceiling (fraction of parcel area), `kaks` the
+floor-area-ratio ceiling (multiple of parcel area), `hmaks` the height ceiling
+in metres and `floor_height` the floor-to-floor height in metres. Setbacks are
+either `{"uniform": d}` or per-role `{"front", "side", "rear",
+"secondary_front"}` on a quadrilateral, where edge 0 is the front, edge 1 the
+side, edge 2 the rear and edge 3 the secondary front (defaulting to the side
+value).
+
+## Commands
+
+```
+parcelmassing validate SCENARIO
+parcelmassing envelope SCENARIO [--out FILE.json] [--geojson --crs EPSG:xxxx]
+parcelmassing family SCENARIO [--format text|csv|json] [--out FILE]
+parcelmassing compare SCENARIO --left LABEL --right LABEL [--format text|csv]
+```
+
+`validate` checks the parcel and prints its area and the envelope area. It
+exits non-zero for an invalid or infeasible parcel.
+
+`family` generates the massing family and checks each member against the
+invariants. The family is `maximum-envelope` (the reference box), `slab` (max
+coverage) and `tower` (max height). The last two are produced only for an
+axis-aligned rectangular envelope.
+
+`compare` renders two massings side by side with the binding constraint named.
+
+## Reading the output back
+
+The `--format json` output is a `parcelmassing-result` document. It carries the
+envelope ring and every block ring, so a reviewer recomputes areas and
+footprints from the coordinates rather than trusting the printed numbers.
+
+## Coordinate policy
+
+The planar JSON document declares `coordinate_system` and is not RFC 7946
+GeoJSON. RFC 7946 GeoJSON is produced only with `--geojson --crs EPSG:xxxx`,
+which runs a real transform through pyproj. Without a CRS the command refuses
+rather than labelling metre coordinates as degrees.

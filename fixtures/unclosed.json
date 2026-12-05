@@ -1,0 +1,11 @@
+{
+  "format": "parcelmassing-scenario",
+  "version": 1,
+  "coordinate_system": {"type": "local_planar", "unit": "metre"},
+  "parcel": {
+    "label": "unclosed ring",
+    "rings": [[[0, 0], [30, 0], [30, 50], [0, 50]]]
+  },
+  "setbacks": {"uniform": 5.0},
+  "zoning": {"taks": 0.40, "kaks": 2.00, "hmaks": 21.0, "floor_height": 3.5}
+}
