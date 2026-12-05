@@ -23,8 +23,6 @@ massings.
 All geometry is planar, in local metres. This project deliberately does not
 label metre coordinates as RFC 7946 GeoJSON.
 
-> **Status:** Pre-release (stacked on [PR #2](https://github.com/gencodiv/open-stoop/pull/2) `feat/massing-engine`). Not yet published on PyPI; install from source below.
-
 ## Name
 
 The working title ParcelForm was retired because `parcelform` already exists on
@@ -39,7 +37,6 @@ Python 3.10 or newer.
 ```bash
 git clone https://github.com/gencodiv/open-stoop.git
 cd open-stoop
-git checkout feat/massing-engine
 pip install ".[test,geo]"
 ```
 
