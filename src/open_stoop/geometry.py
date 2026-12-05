@@ -5,8 +5,14 @@ where the last point repeats the first. No CRS, no I/O, no domain rules live
 here; the functions are the smallest testable units of computational geometry
 the engine needs.
 
-Every predicate uses a small tolerance so that values produced by the offset
-and placement arithmetic are handled correctly.
+Every predicate works against a metric tolerance in metres, never a bare
+cross product: a cross product has units of area, so comparing it to a fixed
+constant conflates the perpendicular gap with the edge length. The tolerance
+has an absolute floor near the origin and grows with the coordinate ULP far
+from it, so a ring rotated into UTM coordinates (where one ULP is already
+a nanometre or more) is judged by the same physical standard as a ring at
+the origin, while a genuine bend orders of magnitude above the ULP is still
+seen exactly.
 """
 
 from __future__ import annotations
@@ -18,6 +24,13 @@ Point = tuple[float, float]
 Ring = list[Point]
 
 EPS = 1e-9
+
+# Predicate tolerance budget in ULPs of the coordinate scale. Rotating,
+# translating back and forth, or offsetting a ring moves a vertex by a few
+# ULPs of the coordinate magnitude, never by metres; 64 ULPs covers that
+# arithmetic with an order of magnitude to spare. Near the origin the
+# absolute floor EPS governs instead, so behaviour there is unchanged.
+_ULP_BUDGET = 64.0
 
 # Floor thresholds. Zoning numbers are entered as decimals, but binary floating
 # point can place an exactly-divisible ratio a hair below the integer (for
@@ -47,6 +60,22 @@ def floor_div(numerator: float, denominator: float) -> int:
     return math.floor(quotient)
 
 
+def coordinate_tolerance(*points: Point) -> float:
+    """Metric tolerance in metres for geometric predicates near ``points``.
+
+    Near the origin the floor ``EPS`` applies. Far from the origin (a UTM
+    parcel near northing 9.38e6, where one ULP is already 2e-9 m) a fixed
+    1e-9 m tolerance is below the representation itself, so the tolerance
+    scales with the coordinate ULP. The result stays orders of magnitude
+    below any genuine feature: a real bend, setback or skew is micrometres
+    or more, while this bound is nanometres even at UTM scale.
+    """
+    scale = 1.0
+    for x, y in points:
+        scale = max(scale, abs(x), abs(y))
+    return max(EPS, _ULP_BUDGET * math.ulp(scale))
+
+
 def remove_collinear_vertices(ring: Sequence[Point]) -> Ring:
     """Drop vertices that lie on the straight segment between their two
     neighbours, including the vertex a ring happens to start on.
@@ -68,7 +97,16 @@ def remove_collinear_vertices(ring: Sequence[Point]) -> Ring:
             a = open_ring[i - 1]
             b = open_ring[i]
             c = open_ring[(i + 1) % len(open_ring)]
-            if abs(_cross(a, b, c)) <= EPS and _on_segment(a, c, b):
+            # Perpendicular error is a length in metres, independent of edge
+            # length; the cross product is compared against tolerance times
+            # span so the units match. A near-coincident a-c pair is not a
+            # simplification candidate: dropping b would hide a spike.
+            tol = coordinate_tolerance(a, b, c)
+            span = math.dist(a, c)
+            if span > tol and abs(_cross(a, c, b)) <= tol * span and (
+                min(a[0], c[0]) - tol <= b[0] <= max(a[0], c[0]) + tol
+                and min(a[1], c[1]) - tol <= b[1] <= max(a[1], c[1]) + tol
+            ):
                 del open_ring[i]
                 changed = True
                 break
@@ -108,56 +146,91 @@ def ring_is_closed(ring: Sequence[Point]) -> bool:
         return False
     first = ring[0]
     last = ring[-1]
-    return math.hypot(first[0] - last[0], first[1] - last[1]) <= EPS
+    tol = coordinate_tolerance(first, last)
+    return math.hypot(first[0] - last[0], first[1] - last[1]) <= tol
 
 
 def has_zero_length_edge(ring: Sequence[Point]) -> bool:
     for i in range(len(ring) - 1):
         a = ring[i]
         b = ring[i + 1]
-        if math.hypot(a[0] - b[0], a[1] - b[1]) <= EPS:
+        if math.hypot(a[0] - b[0], a[1] - b[1]) <= coordinate_tolerance(a, b):
             return True
     return False
 
 
-def _on_segment(a: Point, b: Point, p: Point, eps: float = EPS) -> bool:
-    if abs(_cross(a, b, p)) > eps:
+def _on_segment(a: Point, b: Point, p: Point, eps: float | None = None) -> bool:
+    """True when ``p`` lies on the closed segment ``a``-``b``.
+
+    ``eps`` overrides the metric tolerance in metres; by default it is the
+    coordinate-ULP-aware tolerance of the three points. The cross product is
+    compared against tolerance times segment length so the test measures a
+    perpendicular distance, not an area.
+    """
+    tol = coordinate_tolerance(a, b, p) if eps is None else eps
+    length = math.hypot(b[0] - a[0], b[1] - a[1])
+    if length <= tol:
+        return math.hypot(p[0] - a[0], p[1] - a[1]) <= tol
+    if abs(_cross(a, b, p)) > tol * length:
         return False
     return (
-        min(a[0], b[0]) - eps <= p[0] <= max(a[0], b[0]) + eps
-        and min(a[1], b[1]) - eps <= p[1] <= max(a[1], b[1]) + eps
+        min(a[0], b[0]) - tol <= p[0] <= max(a[0], b[0]) + tol
+        and min(a[1], b[1]) - tol <= p[1] <= max(a[1], b[1]) + tol
     )
 
 
-def segments_intersect(p1: Point, p2: Point, q1: Point, q2: Point, eps: float = EPS) -> bool:
-    """True when the two closed segments touch at any point."""
+def _segment_crosses(
+    p1: Point, p2: Point, q1: Point, q2: Point, tol: float
+) -> tuple[tuple[float, float, float, float], float, float]:
+    """Orientations of each segment's endpoints against the other segment.
+
+    Returns the four cross products plus the cross tolerance per segment.
+    ``d1``/``d2`` measure the endpoints of p against the line q1-q2, so they
+    are compared against ``tol`` times the length of q (a cross is gap times
+    length); ``d3``/``d4`` likewise against the length of p.
+    """
+    len_p = math.hypot(p2[0] - p1[0], p2[1] - p1[1])
+    len_q = math.hypot(q2[0] - q1[0], q2[1] - q1[1])
+    tol_p = tol * max(len_p, tol)
+    tol_q = tol * max(len_q, tol)
     d1 = _cross(q1, q2, p1)
     d2 = _cross(q1, q2, p2)
     d3 = _cross(p1, p2, q1)
     d4 = _cross(p1, p2, q2)
-    if ((d1 > eps and d2 < -eps) or (d1 < -eps and d2 > eps)) and (
-        (d3 > eps and d4 < -eps) or (d3 < -eps and d4 > eps)
+    return (d1, d2, d3, d4), tol_p, tol_q
+
+
+def segments_intersect(p1: Point, p2: Point, q1: Point, q2: Point, eps: float | None = None) -> bool:
+    """True when the two closed segments touch at any point."""
+    tol = coordinate_tolerance(p1, p2, q1, q2) if eps is None else eps
+    (d1, d2, d3, d4), tol_p, tol_q = _segment_crosses(p1, p2, q1, q2, tol)
+    if ((d1 > tol_q and d2 < -tol_q) or (d1 < -tol_q and d2 > tol_q)) and (
+        (d3 > tol_p and d4 < -tol_p) or (d3 < -tol_p and d4 > tol_p)
     ):
         return True
-    if abs(d1) <= eps and _on_segment(q1, q2, p1, eps):
+    if abs(d1) <= tol_q and _on_segment(q1, q2, p1, tol):
         return True
-    if abs(d2) <= eps and _on_segment(q1, q2, p2, eps):
+    if abs(d2) <= tol_q and _on_segment(q1, q2, p2, tol):
         return True
-    if abs(d3) <= eps and _on_segment(p1, p2, q1, eps):
+    if abs(d3) <= tol_p and _on_segment(p1, p2, q1, tol):
         return True
-    if abs(d4) <= eps and _on_segment(p1, p2, q2, eps):
+    if abs(d4) <= tol_p and _on_segment(p1, p2, q2, tol):
         return True
     return False
 
 
-def segments_properly_intersect(p1: Point, p2: Point, q1: Point, q2: Point, eps: float = EPS) -> bool:
-    """True only when the two segments cross through each other's interiors."""
-    d1 = _cross(q1, q2, p1)
-    d2 = _cross(q1, q2, p2)
-    d3 = _cross(p1, p2, q1)
-    d4 = _cross(p1, p2, q2)
-    return ((d1 > eps and d2 < -eps) or (d1 < -eps and d2 > eps)) and (
-        (d3 > eps and d4 < -eps) or (d3 < -eps and d4 > eps)
+def segments_properly_intersect(p1: Point, p2: Point, q1: Point, q2: Point, eps: float | None = None) -> bool:
+    """True only when the two segments cross through each other's interiors.
+
+    The cross tolerances scale with the segment lengths and the coordinate
+    ULP, so edges that are merely collinear within rotation noise (a shared
+    boundary, a flush block wall) are not misread as crossings, while a real
+    pinch or foldback still flips the signs well past the tolerance.
+    """
+    tol = coordinate_tolerance(p1, p2, q1, q2) if eps is None else eps
+    (d1, d2, d3, d4), tol_p, tol_q = _segment_crosses(p1, p2, q1, q2, tol)
+    return ((d1 > tol_q and d2 < -tol_q) or (d1 < -tol_q and d2 > tol_q)) and (
+        (d3 > tol_p and d4 < -tol_p) or (d3 < -tol_p and d4 > tol_p)
     )
 
 
@@ -181,16 +254,25 @@ def ring_self_intersects(ring: Sequence[Point]) -> bool:
 
 
 def is_convex(ring: Sequence[Point]) -> bool:
-    """True for a simple ring whose turns all share one sign."""
+    """True for a simple ring whose turns all share one sign.
+
+    Each turn's cross product is weighed against the metric tolerance times
+    the adjacent edge lengths, so float noise on a collinear split edge at
+    UTM scale (a few ULPs over tens of metres, well past a bare 1e-9) does
+    not flip a straight line into a reflex vertex, while a genuine bend of
+    micrometres still registers.
+    """
     pts = list(ring)
     m = len(pts) - 1
+    tol = coordinate_tolerance(*pts)
     sign = 0
     for i in range(m):
         a = pts[i]
         b = pts[(i + 1) % m]
         c = pts[(i + 2) % m]
         cr = _cross(a, b, c)
-        if abs(cr) <= EPS:
+        tol_cr = tol * (math.dist(a, b) + math.dist(b, c))
+        if abs(cr) <= tol_cr:
             continue
         s = 1 if cr > 0 else -1
         if sign == 0:
@@ -246,9 +328,10 @@ def polygon_contains_polygon(outer: Sequence[Point], inner: Sequence[Point]) -> 
 def rings_overlap(a: Sequence[Point], b: Sequence[Point]) -> bool:
     """True when two closed rings share interior area.
 
-    A parcel's exterior rings must be disjoint in area: they may touch only at
-    isolated vertices. Proper edge crossings, one ring inside another, and
-    coincident rings all count as overlap.
+    A parcel's exterior rings must be disjoint in area: they may touch at
+    isolated vertices or along a shared edge, never overlap. Proper edge
+    crossings, one ring inside another, and coincident rings all count as
+    overlap.
     """
     pts_a = list(a)
     pts_b = list(b)
@@ -280,12 +363,13 @@ def rings_overlap(a: Sequence[Point], b: Sequence[Point]) -> bool:
     return False
 
 
-def points_equal(a: Point, b: Point, eps: float = EPS) -> bool:
-    """True when ``a`` and ``b`` coincide within the tolerance."""
-    return math.hypot(a[0] - b[0], a[1] - b[1]) <= eps
+def points_equal(a: Point, b: Point, eps: float | None = None) -> bool:
+    """True when ``a`` and ``b`` coincide within the metric tolerance."""
+    tol = coordinate_tolerance(a, b) if eps is None else eps
+    return math.hypot(a[0] - b[0], a[1] - b[1]) <= tol
 
 
-def on_segment(a: Point, b: Point, p: Point, eps: float = EPS) -> bool:
+def on_segment(a: Point, b: Point, p: Point, eps: float | None = None) -> bool:
     """True when ``p`` lies on the closed segment ``a``-``b``."""
     return _on_segment(a, b, p, eps)
 
@@ -293,11 +377,22 @@ def on_segment(a: Point, b: Point, p: Point, eps: float = EPS) -> bool:
 def _line_intersection(
     line1: tuple[float, float, float, float], line2: tuple[float, float, float, float]
 ) -> Point | None:
-    """Intersection of two infinite lines, each (px, py, dx, dy)."""
+    """Intersection of two infinite lines, each (px, py, dx, dy).
+
+    Parallelism is judged dimensionally: the denominator is edge-length
+    cross edge-length times the sine of the angle, so it is compared against
+    the metric tolerance times the summed lengths. Two genuinely
+    perpendicular short edges (denominator ~ length squared) still
+    intersect; only an angle below the coordinate resolution reads as
+    parallel.
+    """
     x1, y1, dx1, dy1 = line1
     x2, y2, dx2, dy2 = line2
     denom = dx1 * dy2 - dy1 * dx2
-    if abs(denom) <= EPS:
+    tol = coordinate_tolerance((x1, y1), (x2, y2))
+    len1 = math.hypot(dx1, dy1)
+    len2 = math.hypot(dx2, dy2)
+    if abs(denom) <= tol * (len1 + len2):
         return None
     t = ((x2 - x1) * dy2 - (y2 - y1) * dx2) / denom
     return (x1 + t * dx1, y1 + t * dy1)
@@ -316,22 +411,19 @@ def _mitered_vertices(
     return out
 
 
-def _satisfies_halfplanes(
+def _valid_mitered_offset(
     vertices: Sequence[Point],
     lines: Sequence[tuple[float, float, float, float]],
-    diameter: float,
 ) -> bool:
-    """True when every vertex lies on or inside every offset half-plane.
-
-    A mitered offset is the true inward offset of a convex ring only when no
-    offset edge is eliminated; an eliminated edge leaves its mitered vertices
-    outside some other offset half-plane. The tolerance scales with the ring
-    so float noise never counts as a violation, while a genuinely eliminated
-    edge (a setback past half a dimension) violates by metres.
-    """
-    for px, py, dx, dy in lines:
+    """Each mitered edge must advance along its source edge and stay inside all cuts."""
+    metric = coordinate_tolerance(*vertices)
+    for i, (px, py, dx, dy) in enumerate(lines):
+        start = vertices[i]
+        end = vertices[(i + 1) % len(vertices)]
+        if dx * (end[0] - start[0]) + dy * (end[1] - start[1]) <= 0:
+            return False
         length = math.hypot(dx, dy)
-        tolerance = 1e-9 * length * max(1.0, diameter)
+        tolerance = metric * length
         for vx, vy in vertices:
             side = dx * (vy - py) - dy * (vx - px)
             if side < -tolerance:
@@ -369,14 +461,6 @@ def _clip_halfplane(
             t = ds / (ds - de)
             out.append((s[0] + t * (e[0] - s[0]), s[1] + t * (e[1] - s[1])))
     return out
-
-
-def _ring_diameter(points: Sequence[Point]) -> float:
-    best = 0.0
-    for i in range(len(points)):
-        for j in range(i + 1, len(points)):
-            best = max(best, math.hypot(points[i][0] - points[j][0], points[i][1] - points[j][1]))
-    return best
 
 
 def _clip_to_halfplanes(
@@ -426,31 +510,30 @@ def offset_ring_inward(ring: Sequence[Point], distances: Sequence[float]) -> Rin
         dx = x2 - x1
         dy = y2 - y1
         length = math.hypot(dx, dy)
-        if length <= EPS:
+        if length <= coordinate_tolerance(pts[i], pts[i + 1]):
             raise ValueError("zero-length edge")
         nx = -dy / length
         ny = dx / length
         d = dists[i]
         lines.append((x1 + d * nx, y1 + d * ny, dx, dy))
 
-    diameter = _ring_diameter(pts[:-1])
     miters = _mitered_vertices(lines)
-    if _satisfies_halfplanes(miters, lines, diameter):
-        offset = miters + [miters[0]]
-        if signed_area(offset) <= EPS:
-            raise EmptyOffsetError("setbacks empty the envelope")
-        return offset
-
-    clipped = _clip_to_halfplanes(pts[:-1], lines)
-    scale = max(1.0, diameter)
-    deduped: list[Point] = []
-    for p in clipped:
-        if not deduped or not points_equal(deduped[-1], p, eps=1e-9 * scale):
-            deduped.append(p)
-    if len(deduped) > 1 and points_equal(deduped[0], deduped[-1], eps=1e-9 * scale):
-        deduped.pop()
-    if len(deduped) < 3 or abs(signed_area(deduped + [deduped[0]])) <= EPS:
+    clipped = not _valid_mitered_offset(miters, lines)
+    vertices = _clip_to_halfplanes(pts[:-1], lines) if clipped else miters
+    out: list[Point] = []
+    for p in vertices:
+        if not out or not points_equal(out[-1], p):
+            out.append(p)
+    if len(out) > 1 and points_equal(out[0], out[-1]):
+        out.pop()
+    if len(out) < 3:
         raise EmptyOffsetError("setbacks empty the envelope")
-    start = min(range(len(deduped)), key=lambda i: (deduped[i][0], deduped[i][1]))
-    out = deduped[start:] + deduped[:start]
-    return out + [out[0]]
+    if clipped:
+        start = min(range(len(out)), key=out.__getitem__)
+        out = out[start:] + out[:start]
+    offset = out + [out[0]]
+    # Area divided by half the perimeter approximates the width of a thin sliver.
+    perimeter = sum(math.dist(a, b) for a, b in zip(offset, offset[1:]))
+    if signed_area(offset) <= 0.5 * perimeter * coordinate_tolerance(*pts, *out):
+        raise EmptyOffsetError("setbacks empty the envelope")
+    return offset

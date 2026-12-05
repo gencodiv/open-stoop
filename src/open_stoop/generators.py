@@ -29,12 +29,20 @@ _RECT_EPS = 1e-6
 
 
 def _envelope_rectangle(rings: tuple[Ring, ...]) -> tuple[float, float, float, float] | None:
-    """Return (min_x, min_y, width, depth) when the envelope is one axis-aligned
-    rectangle, else None. The starting corner is not assumed.
+    """Return (min_x, min_y, width, depth) of a conservative axis-aligned
+    rectangle inscribed in the envelope, else None. The starting corner is
+    not assumed.
 
     The mitered offset can land the four corners a hair apart on their shared
-    axes (for example 4.9 versus 4.899999999999999), so corners are matched
-    with a tolerance rather than exact float equality.
+    axes (for example 4.9 versus 4.899999999999999), and a CRS roundtrip can
+    skew a corner by a few coordinate ULPs, so corners are matched with a
+    tolerance rather than exact float equality. The bounding box itself would
+    extend past the real envelope by that skew, so each side is clamped to
+    the vertices matched on it: the left side sits at the rightmost of the
+    two left corners, and so on. The result is verified against real
+    containment before it is returned; a skewed quad that fails verification
+    yields None and the family falls back to the ``maximum-envelope``
+    reference instead of placing a block outside the envelope.
     """
     if len(rings) != 1:
         return None
@@ -46,22 +54,40 @@ def _envelope_rectangle(rings: tuple[Ring, ...]) -> tuple[float, float, float, f
     ys = [p[1] for p in pts]
     min_x, max_x = min(xs), max(xs)
     min_y, max_y = min(ys), max(ys)
-    width = max_x - min_x
-    depth = max_y - min_y
-    if width <= _EPS or depth <= _EPS:
+    if max_x - min_x <= _EPS or max_y - min_y <= _EPS:
         return None
     corners = [(min_x, min_y), (max_x, min_y), (max_x, max_y), (min_x, max_y)]
-    matched = [False] * 4
+    matched: list[tuple[float, float] | None] = [None] * 4
     for p in pts:
         found = False
         for k, corner in enumerate(corners):
-            if not matched[k] and math.hypot(p[0] - corner[0], p[1] - corner[1]) <= _RECT_EPS:
-                matched[k] = True
+            if matched[k] is None and math.hypot(p[0] - corner[0], p[1] - corner[1]) <= _RECT_EPS:
+                matched[k] = p
                 found = True
                 break
         if not found:
             return None
-    return (min_x, min_y, width, depth)
+    if any(m is None for m in matched):
+        return None
+    bl, br, tr, tl = (m for m in matched if m is not None)
+    x_lo = max(bl[0], tl[0])
+    x_hi = min(br[0], tr[0])
+    y_lo = max(bl[1], br[1])
+    y_hi = min(tl[1], tr[1])
+    width = x_hi - x_lo
+    depth = y_hi - y_lo
+    if width <= _EPS or depth <= _EPS:
+        return None
+    inscribed = [
+        (x_lo, y_lo),
+        (x_hi, y_lo),
+        (x_hi, y_hi),
+        (x_lo, y_hi),
+        (x_lo, y_lo),
+    ]
+    if not geometry.polygon_contains_polygon(ring, inscribed):
+        return None
+    return (x_lo, y_lo, width, depth)
 
 
 def _rectangle_for_area(
@@ -129,9 +155,11 @@ def _slab_massing(
 ) -> Massing:
     max_footprint = rules.taks * parcel.area
     max_gfa = rules.kaks * parcel.area
-    # The footprint is bounded by coverage, by the envelope, and by the FAR
-    # budget itself: a one-floor slab must already fit under KAKS.
-    target = min(max_footprint, max_gfa, envelope.area)
+    # The footprint is bounded by coverage, by the detected rectangle, and by
+    # the FAR budget itself: a one-floor slab must already fit under KAKS. The
+    # detected rectangle is the conservative inscribed one, so its area caps
+    # the target rather than the (hair larger) raw envelope area.
+    target = min(max_footprint, max_gfa, rect[2] * rect[3])
     if target <= _EPS:
         raise InfeasibleError("no positive footprint fits the rules")
     floors = min(rules.max_floors(), geometry.floor_div(max_gfa, target))
@@ -160,9 +188,9 @@ def _tower_massing(
         raise InfeasibleError("hmaks is smaller than one floor")
     max_gfa = rules.kaks * parcel.area
     # The footprint is the continuous FAR share of one floor, bounded by
-    # coverage and by the envelope. Flooring it to whole square metres dropped
-    # sub-metre candidates entirely and shaved fractional ones.
-    target = min(max_gfa / floors, rules.taks * parcel.area, envelope.area)
+    # coverage and by the detected rectangle. Flooring it to whole square
+    # metres dropped sub-metre candidates entirely and shaved fractional ones.
+    target = min(max_gfa / floors, rules.taks * parcel.area, rect[2] * rect[3])
     if target <= _EPS:
         raise InfeasibleError("no positive footprint fits the rules")
     width, depth = _rectangle_for_area(rect, target)

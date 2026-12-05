@@ -21,8 +21,9 @@ I2 through I5. Floating point comparisons use a tolerance of `1e-6`.
 
 - I1. Valid parcel. There is at least one ring; every ring is closed, has
   only finite coordinates, no edge has zero length, no ring self-intersects,
-  every ring has non-zero area, and no two exterior rings overlap (they may
-  touch only at isolated vertices). Rings may be clockwise or counter-clockwise
+  every ring has non-zero area, and no two exterior rings share interior
+  area (they may touch at isolated vertices or along a shared edge). Rings
+  may be clockwise or counter-clockwise
   and are normalized to counter-clockwise; collinear intermediate vertices are
   dropped without changing the geometry. Either step can move the input's
   first edge, so the ring is rotated back afterwards: edge 0 is the front by
@@ -39,8 +40,16 @@ value at or below 1.0 is compliant.
 
 ## Numerical policy
 
-Geometry predicates use a tolerance of `1e-9` and compliance checks a tolerance
-of `1e-6`, so a value exactly at its limit counts as compliant.
+Geometry predicates use a metric tolerance in metres: a floor of `1e-9` near
+the origin, growing with the coordinate ULP far from it (64 ULPs of the
+largest coordinate, about 1e-7 m at southern-UTM northings). Cross products
+are never compared to a bare constant — a cross product is gap times edge
+length, so each orientation test weighs it against the tolerance times the
+relevant edge length. This keeps a rotated UTM ring judged by the same
+physical standard as a ring at the origin: rotation and roundtrip noise (a
+few ULPs) is tolerated everywhere, while a genuine bend or incursion of
+micrometres still registers. Compliance checks use a tolerance of `1e-6`, so
+a value exactly at its limit counts as compliant.
 
 Shoelace products are computed on coordinates shifted by the first vertex, so
 area stays accurate for rings far from the origin (a UTM parcel near
@@ -57,7 +66,14 @@ genuinely over-limit ratio (for example `2.999` floors) is still floored down.
 Axis-aligned rectangle detection in the generators matches corners with a
 `1e-6` tolerance rather than exact float equality, because the mitered offset
 can land two corners a hair apart on a shared axis (for example `4.9` versus
-`4.899999999999999`).
+`4.899999999999999`) and a CRS roundtrip can skew a corner by a few
+coordinate ULPs. The detector does not return the outer bounding box, which
+would overhang the real envelope by that skew: each side is clamped to the
+vertices matched on it, producing a conservative inscribed rectangle whose
+containment is verified against the real ring before any block is placed,
+and slab/tower footprints are capped by the inscribed area. A skewed
+quadrilateral that fails verification yields no rectangle and the family
+falls back to the `maximum-envelope` reference.
 
 The buildable envelope is the exact intersection of the per-edge offset
 half-planes. When no offset edge is eliminated this equals the mitered offset
@@ -104,7 +120,8 @@ output is written. See `ADR/0002-coordinate-systems.md`.
 - Holes. Parcel rings are exteriors only; holes are a non-goal in v1.
 - Multi-ring parcels. Several exterior rings are supported and are emitted as
   an RFC 7946 `MultiPolygon`, never as a polygon with holes. Exterior rings
-  must not overlap; rings that only touch at isolated vertices are accepted.
+  must not share interior area; rings that touch at vertices or along a
+  shared edge are accepted.
 - Typologies. `slab` and `tower` need an axis-aligned rectangular envelope; for
   other convex envelopes the family contains only `maximum-envelope`. A
   typology that cannot be generated under the rules is omitted from the family.
