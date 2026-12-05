@@ -150,10 +150,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_compare(args)
         parser.error(f"unknown command '{args.command}'")
         return 1
-    except OpenStoopError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
-    except OSError as exc:
+    except (OpenStoopError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 

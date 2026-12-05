@@ -75,8 +75,8 @@ def _parse_coordinate_system(raw: Any) -> CoordinateSystem:
     if srid is not None:
         if not isinstance(srid, str):
             raise FormatError("coordinate_system.srid must be a string CRS identifier")
-        # The declared CRS is verified here, at the boundary, so no document
-        # leaves the engine pairing metre coordinates with a degree CRS.
+        # Verified here, at the boundary, so no exported document pairs metre
+        # coordinates with a degree CRS.
         _validate_projected_metre_crs(srid)
     return CoordinateSystem(type=cs_type, unit=unit, srid=srid)
 
