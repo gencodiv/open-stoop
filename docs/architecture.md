@@ -1,6 +1,6 @@
 # Architecture
 
-ParcelMassing is a two-layer engine. The envelope layer validates the parcel
+Open Stoop is a two-layer engine. The envelope layer validates the parcel
 and computes the buildable envelope from setbacks. The massing layer generates
 a family of massings from a typology grammar, checks each against the
 invariants, and presents a side-by-side comparison.
@@ -98,8 +98,8 @@ trace.
 - `parcelform` v0.2.0 on PyPI, Yusuf Eminoğlu (geophilo), source at
   `gitlab.com/geophilo1/parcelform_sdk`. It contributes the buildable-envelope
   method and the rule that a setback envelope which splits raises an error
-  instead of returning a guess. Its name is the reason this project is
-  ParcelMassing, not ParcelForm.
+  instead of returning a guess. Its name is the reason this project is not
+  called ParcelForm.
 - `wmgarchitect/parcel-logic` (GitHub, MIT). Turkish zoning as executable code;
   fixes the governing numbers as KAKS (FAR), TAKS (coverage) and Hmaks
   (height), and notes that the three numbers underdetermine form.

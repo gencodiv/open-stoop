@@ -20,7 +20,7 @@ geometry.
 
 1. The engine is planar only. It works in a local Cartesian frame where x and
    y are metres. It does no reprojection and accepts no curved rings.
-2. The primary geometry exchange format is a ParcelMassing planar JSON
+2. The primary geometry exchange format is an Open Stoop planar JSON
    document that declares its frame explicitly under `coordinate_system`:
    `{"type": "local_planar", "unit": "metre"}`. An optional `srid` records a
    projected CRS for provenance; it never changes the arithmetic.

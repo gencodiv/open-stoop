@@ -10,7 +10,7 @@ pip install ".[test]"    # adds pytest for the test suite
 pip install ".[geo]"     # adds pyproj for the GeoJSON transform path
 ```
 
-The install provides the `parcelmassing` command.
+The install provides the `open-stoop` command.
 
 ## Scenario input
 
@@ -18,7 +18,7 @@ A scenario is a JSON document. Coordinates are local planar metres.
 
 ```json
 {
-  "format": "parcelmassing-scenario",
+  "format": "open-stoop-scenario",
   "version": 1,
   "coordinate_system": {"type": "local_planar", "unit": "metre"},
   "parcel": {
@@ -51,10 +51,10 @@ than a traceback.
 ## Commands
 
 ```
-parcelmassing validate SCENARIO
-parcelmassing envelope SCENARIO [--out FILE.json] [--geojson --crs EPSG:xxxx]
-parcelmassing family SCENARIO [--format text|csv|json] [--out FILE]
-parcelmassing compare SCENARIO --left LABEL --right LABEL [--format text|csv]
+open-stoop validate SCENARIO
+open-stoop envelope SCENARIO [--out FILE.json] [--geojson --crs EPSG:xxxx]
+open-stoop family SCENARIO [--format text|csv|json] [--out FILE]
+open-stoop compare SCENARIO --left LABEL --right LABEL [--format text|csv]
 ```
 
 `validate` checks the parcel and prints its area and the envelope area. It
@@ -71,7 +71,7 @@ the rules (for example a tower when `hmaks` is below one floor) is omitted, and
 
 ## Reading the output back
 
-The `--format json` output is a `parcelmassing-result` document. It carries the
+The `--format json` output is an `open-stoop-result` document. It carries the
 envelope ring and every block ring, so a reviewer recomputes areas and
 footprints from the coordinates rather than trusting the printed numbers.
 

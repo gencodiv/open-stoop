@@ -1,6 +1,6 @@
 # ADR-0001: Name the project ParcelMassing, not ParcelForm
 
-**Status:** accepted
+**Status:** superseded by ADR-0003
 **Date:** 2026-12-05
 
 ## Context
