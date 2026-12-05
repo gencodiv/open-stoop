@@ -385,15 +385,20 @@ def _validate_projected_metre_crs(crs: str) -> None:
         proj = CRS.from_user_input(crs)
     except Exception as exc:
         raise FormatError(f"unrecognized CRS '{crs}'") from exc
+    if proj.is_compound:
+        raise FormatError(
+            f"CRS '{crs}' is a compound projected+vertical CRS; GeoJSON needs "
+            "a single projected metre CRS"
+        )
     if not proj.is_projected:
         raise FormatError(
             f"CRS '{crs}' is not a projected CRS; GeoJSON needs projected metre "
             "coordinates, not geographic, vertical or compound coordinates"
         )
     axes = proj.axis_info
-    if not axes:
-        raise FormatError(f"CRS '{crs}' has no horizontal axes")
-    if abs(axes[0].unit_conversion_factor - 1.0) > 1e-9:
+    if len(axes) != 2:
+        raise FormatError(f"CRS '{crs}' must have exactly two horizontal axes")
+    if any(abs(axis.unit_conversion_factor - 1.0) > 1e-9 for axis in axes):
         raise FormatError(
             f"CRS '{crs}' is not in metres; GeoJSON needs a projected metre CRS"
         )
@@ -419,6 +424,7 @@ def to_geojson(
         )
     try:
         from pyproj import Transformer
+        from pyproj.exceptions import ProjError
     except ImportError as exc:
         raise FormatError(
             "GeoJSON output needs pyproj; install with 'pip install open-stoop[geo]'"
@@ -431,7 +437,21 @@ def to_geojson(
         raise FormatError(f"could not build a transform for CRS '{crs}': {exc}") from exc
 
     def tx(ring: Sequence[tuple[float, float]]) -> list[list[float]]:
-        return [[lon, lat] for lon, lat in transformer.itransform(ring)]
+        out: list[list[float]] = []
+        for x, y in ring:
+            try:
+                lon, lat = transformer.transform(x, y, errcheck=True)
+            except ProjError as exc:
+                raise FormatError(
+                    f"coordinate ({x}, {y}) cannot be transformed from '{crs}': {exc}"
+                ) from exc
+            if not (math.isfinite(lon) and math.isfinite(lat)):
+                raise FormatError(
+                    f"coordinate ({x}, {y}) transforms to a non-finite "
+                    f"longitude/latitude; the parcel lies outside the domain of '{crs}'"
+                )
+            out.append([lon, lat])
+        return out
 
     if len(parcel.rings) == 1:
         parcel_geometry: dict = {
