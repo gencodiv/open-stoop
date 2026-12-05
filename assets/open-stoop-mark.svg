@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Open Stoop mark (light)">
+  <title>Open Stoop mark (light)</title>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <polygon points="32,55 7,41 32,27 57,41" fill="#D1FAE5" stroke="#0F172A" stroke-width="2.2" stroke-dasharray="4 3"/>
+    <polygon points="32,48 16,39 32,30 48,39" fill="#047857" opacity="0.28" stroke="#0F172A" stroke-width="2"/>
+    <polygon points="16,39 32,48 32,41 16,32" fill="#047857" opacity="0.7" stroke="#0F172A" stroke-width="1.8"/>
+    <polygon points="48,39 32,48 32,41 48,32" fill="#047857" opacity="0.95" stroke="#0F172A" stroke-width="1.8"/>
+    <polygon points="22,23.5 32,29 32,16 22,10.5" fill="#047857" opacity="0.78" stroke="#0F172A" stroke-width="1.8"/>
+    <polygon points="42,23.5 32,29 32,16 42,10.5" fill="#047857" stroke="#0F172A" stroke-width="1.8"/>
+    <polygon points="32,16 22,10.5 32,5 42,10.5" fill="#D1FAE5" stroke="#0F172A" stroke-width="2"/>
+  </g>
+</svg>
