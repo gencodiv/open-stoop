@@ -19,6 +19,15 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[test]"
+          pip install -e ".[test,geo]"
       - name: Test
         run: pytest -q
+      - name: Verify packaged CLI
+        run: |
+          open-stoop family fixtures/30x50.json > family.txt
+          grep -q "footprint = 600.00" family.txt
+          grep -q "footprint = 500.00" family.txt
+          grep -q "gfa = 3000.00" family.txt
+          open-stoop compare fixtures/30x50.json --left slab --right tower > compare.txt
+          grep -q "coverage+far" compare.txt
+          if open-stoop validate fixtures/bowtie.json; then echo "expected invalid parcel to fail"; exit 1; fi
