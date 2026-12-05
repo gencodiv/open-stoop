@@ -78,3 +78,12 @@ def test_remove_collinear_vertices():
     ring = [(0.0, 0.0), (15.0, 0.0), (30.0, 0.0), (30.0, 50.0), (0.0, 50.0), (0.0, 0.0)]
     simplified = geometry.remove_collinear_vertices(ring)
     assert simplified == [(0.0, 0.0), (30.0, 0.0), (30.0, 50.0), (0.0, 50.0), (0.0, 0.0)]
+
+
+def test_remove_collinear_vertices_is_start_independent():
+    plain = [(0.0, 0.0), (30.0, 0.0), (30.0, 50.0), (0.0, 50.0), (0.0, 0.0)]
+    rotated = [(15.0, 0.0), (30.0, 0.0), (30.0, 50.0), (0.0, 50.0), (0.0, 0.0), (15.0, 0.0)]
+    simplified = geometry.remove_collinear_vertices(rotated)
+    assert len(simplified) == 5
+    assert geometry.shoelace_area(simplified) == 1500.0
+    assert set(simplified[:-1]) == set(plain[:-1])

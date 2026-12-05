@@ -132,3 +132,18 @@ def test_empty_rings_exits_clean(capsys, tmp_path):
     assert code == 2
     assert "no rings" in err
     assert "Traceback" not in err
+
+
+def test_directory_scenario_exits_clean(capsys, tmp_path):
+    code = main(["validate", str(tmp_path)])
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "Traceback" not in err
+
+
+def test_unwritable_out_path_exits_clean(capsys, tmp_path):
+    out = tmp_path / "missing-directory" / "family.txt"
+    code = main(["family", _scenario("30x50.json"), "--out", str(out)])
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "Traceback" not in err

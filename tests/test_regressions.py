@@ -1,12 +1,13 @@
 """Regression tests for the geometry and input-validation blockers.
 
 Each case maps to a reviewer probe: fractional setbacks dropping slab/tower,
-geographic or non-metre CRS accepted for metre inputs, collinear intermediate
-vertices raising a traceback, floor counts losing legal storeys, and disjoint
-exteriors exported as holes. Plus the clean-error contract for malformed
-input and the per-member infeasibility handling.
+geographic or non-metre CRS accepted for metre inputs, collinear vertices
+raising a traceback or a false rejection, floor counts losing legal storeys,
+and disjoint exteriors exported as holes. Plus the clean-error contract for
+malformed input and the per-member infeasibility handling.
 """
 
+import json
 from pathlib import Path
 
 import pytest
@@ -75,6 +76,14 @@ def test_collinear_vertex_is_simplified_and_accepted():
     assert envelope.area == 800.0
 
 
+def test_collinear_start_vertex_offsets_like_the_plain_rectangle():
+    ring = [(15.0, 0.0), (30.0, 0.0), (30.0, 50.0), (0.0, 50.0), (0.0, 0.0), (15.0, 0.0)]
+    parcel = _parcel(ring)
+    massings, envelope = _family(parcel, SetbackSpec(uniform=5.0))
+    assert envelope.area == pytest.approx(800.0)
+    assert [m.label for m in massings] == ["maximum-envelope", "slab", "tower"]
+
+
 def test_clockwise_ring_is_normalized_and_accepted():
     cw = [(0.0, 0.0), (0.0, 50.0), (30.0, 50.0), (30.0, 0.0), (0.0, 0.0)]
     parcel = _parcel(cw)
@@ -138,21 +147,33 @@ def test_geojson_rejects_non_metre_projected_crs():
         to_geojson(parcel, envelope, [], "EPSG:2263")
 
 
-def test_scenario_with_geographic_srid_rejected_for_geojson(tmp_path):
-    pytest.importorskip("pyproj")
-    import json
-
+def _scenario_with_srid(tmp_path, srid):
     scenario = {
         "format": "parcelmassing-scenario",
         "version": 1,
-        "coordinate_system": {"type": "local_planar", "unit": "metre", "srid": "EPSG:4326"},
+        "coordinate_system": {"type": "local_planar", "unit": "metre", "srid": srid},
         "parcel": {"label": "p", "rings": [[[0, 0], [30, 0], [30, 50], [0, 50], [0, 0]]]},
         "setbacks": {"uniform": 5.0},
         "zoning": {"taks": 0.40, "kaks": 2.00, "hmaks": 21.0, "floor_height": 3.5},
     }
-    path = tmp_path / "geo.json"
+    path = tmp_path / "srid.json"
     path.write_text(json.dumps(scenario))
-    parcel, setbacks, zoning, cs = load_scenario(path)
-    envelope = compute_envelope(parcel, setbacks)
+    return path
+
+
+@pytest.mark.parametrize(
+    "srid",
+    ["EPSG:4326", "OGC:CRS84", "EPSG:4979", "EPSG:5773", "EPSG:4326+5773", "EPSG:2263", "nonsense"],
+)
+def test_load_rejects_a_declared_srid_that_is_not_projected_metres(srid, tmp_path):
+    pytest.importorskip("pyproj")
     with pytest.raises(FormatError):
-        to_geojson(parcel, envelope, [], cs.srid or "")
+        load_scenario(_scenario_with_srid(tmp_path, srid))
+
+
+def test_load_accepts_a_projected_metre_srid(tmp_path):
+    pytest.importorskip("pyproj")
+    _parcel_loaded, _setbacks, _zoning, cs = load_scenario(
+        _scenario_with_srid(tmp_path, "EPSG:32635")
+    )
+    assert cs.srid == "EPSG:32635"
