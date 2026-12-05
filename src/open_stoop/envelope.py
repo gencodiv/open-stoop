@@ -17,13 +17,15 @@ def compute_envelope(parcel: Parcel, setbacks: SetbackSpec) -> BuildableEnvelope
     the engine does no reprojection.
     """
     offset_rings: list[list[tuple[float, float]]] = []
-    for ring in parcel.rings:
+    for index, ring in enumerate(parcel.rings):
         if not geometry.is_convex(ring):
             raise EnvelopeError(
                 "non-convex parcels are not supported for setback offset in v1; "
                 "split the parcel into convex pieces and run each piece"
             )
         distances = setbacks.edge_distances(ring)
+        if index in parcel.clockwise_inputs:
+            distances = [distances[0], *reversed(distances[1:])]
         try:
             offset = geometry.offset_ring_inward(ring, distances)
         except geometry.EmptyOffsetError as exc:

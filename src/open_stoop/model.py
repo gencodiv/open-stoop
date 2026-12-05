@@ -23,9 +23,6 @@ def _normalize_parcel_ring(ring: Ring) -> Ring:
     # If the first vertex was removed, its edge spans the closing seam.
     if vertices[0] != ring[0]:
         vertices = vertices[-1:] + vertices[:-1]
-    if geometry.signed_area(ring) < 0:
-        # Reverse the traversal but keep the same physical edge first.
-        vertices = [vertices[1], vertices[0], *reversed(vertices[2:])]
     return vertices + [vertices[0]]
 
 
@@ -39,6 +36,13 @@ class Parcel:
     label: str
     rings: tuple[Ring, ...]
     area: float
+    clockwise_inputs: frozenset[int] = frozenset()
+
+    def ring_in_input_order(self, index: int) -> Ring:
+        ring = self.rings[index]
+        if index in self.clockwise_inputs:
+            return [ring[1], ring[0], *reversed(ring[2:-1]), ring[1]]
+        return ring
 
     @classmethod
     def from_rings(cls, label: str, rings: Sequence[Sequence[Point]]) -> "Parcel":
@@ -74,8 +78,12 @@ class Parcel:
                         f"parcel '{label}' has overlapping exterior rings"
                     )
         normalized = [_normalize_parcel_ring(ring) for ring in parsed]
+        clockwise = frozenset(i for i, ring in enumerate(normalized) if geometry.signed_area(ring) < 0)
+        for i in clockwise:
+            ring = normalized[i]
+            normalized[i] = [ring[1], ring[0], *reversed(ring[2:-1]), ring[1]]
         area = sum(geometry.shoelace_area(r) for r in normalized)
-        return cls(label=label, rings=tuple(normalized), area=area)
+        return cls(label=label, rings=tuple(normalized), area=area, clockwise_inputs=clockwise)
 
 
 @dataclass(frozen=True)

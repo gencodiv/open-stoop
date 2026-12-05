@@ -59,3 +59,15 @@ def test_split_front_at_projected_coordinates_keeps_physical_side():
     assert set(parcel.rings[0][:2]) == {ring[2], ring[5]}
     with pytest.raises(EnvelopeError, match="empty"):
         compute_envelope(parcel, SetbackSpec(front=0.82, side=10.65, rear=0.23))
+
+
+def test_side_and_secondary_front_follow_each_input_ring_direction():
+    ccw = RECT
+    cw = [(30, 0), (15, 0), (0, 0), (0, 50), (30, 50), (30, 0)]
+    setbacks = SetbackSpec(front=1, side=2, rear=3, secondary_front=6)
+    for ring, bounds in [(ccw, (6, 28)), (cw, (2, 24))]:
+        parcel = Parcel.from_rings("lot", [ring])
+        for shape in [parcel, Parcel.from_rings("copy", [parcel.ring_in_input_order(0)])]:
+            envelope = compute_envelope(shape, setbacks)
+            xs = [x for x, _ in envelope.rings[0]]
+            assert (min(xs), max(xs)) == bounds

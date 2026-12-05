@@ -191,7 +191,7 @@ def build_envelope_document(
         "parcel": {
             "label": parcel.label,
             "area": parcel.area,
-            "rings": [_ring_to_json(r) for r in parcel.rings],
+            "rings": [_ring_to_json(parcel.ring_in_input_order(i)) for i in range(len(parcel.rings))],
         },
         "setbacks": _setbacks_to_json(setbacks),
         "zoning": {
@@ -250,7 +250,7 @@ def build_result_document(
         "parcel": {
             "label": parcel.label,
             "area": parcel.area,
-            "rings": [_ring_to_json(r) for r in parcel.rings],
+            "rings": [_ring_to_json(parcel.ring_in_input_order(i)) for i in range(len(parcel.rings))],
         },
         "setbacks": _setbacks_to_json(setbacks),
         "zoning": {
