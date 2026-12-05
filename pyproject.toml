@@ -3,7 +3,7 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "parcelmassing"
+name = "open-stoop"
 version = "0.1.0"
 description = "Independent open-source parcel massing engine: compare buildable massings from setbacks, coverage, height and FAR in local planar metres"
 readme = "README.md"
@@ -28,7 +28,7 @@ test = ["pytest>=7"]
 geo = ["pyproj>=3.4"]
 
 [project.scripts]
-parcelmassing = "parcelmassing.cli:main"
+open-stoop = "open_stoop.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

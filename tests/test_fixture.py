@@ -10,10 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from parcelmassing.compliance import check_massing
-from parcelmassing.envelope import compute_envelope
-from parcelmassing.generators import generate_family
-from parcelmassing.io import load_scenario
+from open_stoop.compliance import check_massing
+from open_stoop.envelope import compute_envelope
+from open_stoop.generators import generate_family
+from open_stoop.io import load_scenario
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
 

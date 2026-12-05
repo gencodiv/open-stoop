@@ -28,9 +28,9 @@ from .model import (
 
 PLANAR_TYPE = "local_planar"
 PLANAR_UNIT = "metre"
-RESULT_FORMAT = "parcelmassing-result"
-ENVELOPE_FORMAT = "parcelmassing-envelope"
-SCENARIO_FORMAT = "parcelmassing-scenario"
+RESULT_FORMAT = "open-stoop-result"
+ENVELOPE_FORMAT = "open-stoop-envelope"
+SCENARIO_FORMAT = "open-stoop-scenario"
 
 
 def _read_json(path: str | Path) -> Any:
@@ -67,7 +67,7 @@ def _parse_coordinate_system(raw: Any) -> CoordinateSystem:
     srid = raw.get("srid")
     if cs_type != PLANAR_TYPE:
         raise FormatError(
-            "ParcelMassing is planar: coordinate_system.type must be 'local_planar', "
+            "Open Stoop is planar: coordinate_system.type must be 'local_planar', "
             "not WGS84 longitude/latitude"
         )
     if unit != PLANAR_UNIT:
@@ -378,7 +378,7 @@ def _validate_projected_metre_crs(crs: str) -> None:
         from pyproj import CRS
     except ImportError as exc:
         raise FormatError(
-            "verifying a CRS needs pyproj; install with 'pip install parcelmassing[geo]'"
+            "verifying a CRS needs pyproj; install with 'pip install open-stoop[geo]'"
         ) from exc
 
     try:
@@ -421,7 +421,7 @@ def to_geojson(
         from pyproj import Transformer
     except ImportError as exc:
         raise FormatError(
-            "GeoJSON output needs pyproj; install with 'pip install parcelmassing[geo]'"
+            "GeoJSON output needs pyproj; install with 'pip install open-stoop[geo]'"
         ) from exc
 
     _validate_projected_metre_crs(crs)

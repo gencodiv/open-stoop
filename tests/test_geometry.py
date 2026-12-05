@@ -1,4 +1,4 @@
-from parcelmassing import geometry
+from open_stoop import geometry
 
 
 def test_shoelace_rectangle():

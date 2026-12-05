@@ -5,12 +5,12 @@ from pathlib import Path
 
 import pytest
 
-from parcelmassing import geometry
-from parcelmassing.compliance import check_massing
-from parcelmassing.envelope import compute_envelope
-from parcelmassing.errors import FormatError
-from parcelmassing.generators import generate_family
-from parcelmassing.io import (
+from open_stoop import geometry
+from open_stoop.compliance import check_massing
+from open_stoop.envelope import compute_envelope
+from open_stoop.errors import FormatError
+from open_stoop.generators import generate_family
+from open_stoop.io import (
     build_envelope_document,
     build_result_document,
     dump_json,
@@ -19,7 +19,7 @@ from parcelmassing.io import (
     to_geojson,
     to_text_report,
 )
-from parcelmassing.model import CoordinateSystem
+from open_stoop.model import CoordinateSystem
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
 
@@ -35,7 +35,7 @@ def _result(name):
 def test_result_declares_planar_frame():
     parcel, setbacks, zoning, cs, envelope, reports = _result("30x50.json")
     doc = build_result_document(parcel, setbacks, zoning, envelope, reports, cs)
-    assert doc["format"] == "parcelmassing-result"
+    assert doc["format"] == "open-stoop-result"
     assert doc["coordinate_system"] == {"type": "local_planar", "unit": "metre"}
 
 
@@ -53,7 +53,7 @@ def test_read_back_recomputes_geometry(tmp_path):
     dump_json(doc, out)
 
     reread = json.loads(out.read_text())
-    assert reread["format"] == "parcelmassing-result"
+    assert reread["format"] == "open-stoop-result"
     env_area = sum(
         geometry.shoelace_area([(x, y) for x, y in ring])
         for ring in reread["envelope"]["rings"]

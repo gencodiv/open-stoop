@@ -1,8 +1,8 @@
 import pytest
 
-from parcelmassing.envelope import compute_envelope
-from parcelmassing.errors import EnvelopeError
-from parcelmassing.model import Parcel, SetbackSpec, ZoningRules
+from open_stoop.envelope import compute_envelope
+from open_stoop.errors import EnvelopeError
+from open_stoop.model import Parcel, SetbackSpec, ZoningRules
 
 RECT = [(0.0, 0.0), (30.0, 0.0), (30.0, 50.0), (0.0, 50.0), (0.0, 0.0)]
 

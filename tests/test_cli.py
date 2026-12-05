@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from parcelmassing.cli import main
+from open_stoop.cli import main
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
 
@@ -64,7 +64,7 @@ def test_family_json_declares_planar_frame(capsys):
     assert code == 0
     doc = json.loads(out)
     assert doc["coordinate_system"] == {"type": "local_planar", "unit": "metre"}
-    assert doc["format"] == "parcelmassing-result"
+    assert doc["format"] == "open-stoop-result"
 
 
 def test_compare_slab_vs_tower(capsys):
@@ -118,7 +118,7 @@ def test_empty_rings_exits_clean(capsys, tmp_path):
     import json
 
     doc = {
-        "format": "parcelmassing-scenario",
+        "format": "open-stoop-scenario",
         "version": 1,
         "coordinate_system": {"type": "local_planar", "unit": "metre"},
         "parcel": {"label": "empty", "rings": []},

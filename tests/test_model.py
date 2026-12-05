@@ -1,7 +1,7 @@
 import pytest
 
-from parcelmassing.errors import EnvelopeError, ParcelValidationError
-from parcelmassing.model import Parcel, SetbackSpec, ZoningRules
+from open_stoop.errors import EnvelopeError, ParcelValidationError
+from open_stoop.model import Parcel, SetbackSpec, ZoningRules
 
 
 def test_parcel_rejects_unclosed():

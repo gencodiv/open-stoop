@@ -11,12 +11,12 @@ import json
 
 import pytest
 
-from parcelmassing.compliance import check_massing
-from parcelmassing.envelope import compute_envelope
-from parcelmassing.errors import EnvelopeError, FormatError, InfeasibleError
-from parcelmassing.generators import generate_family
-from parcelmassing.io import load_scenario, to_geojson
-from parcelmassing.model import Parcel, SetbackSpec, ZoningRules
+from open_stoop.compliance import check_massing
+from open_stoop.envelope import compute_envelope
+from open_stoop.errors import EnvelopeError, FormatError, InfeasibleError
+from open_stoop.generators import generate_family
+from open_stoop.io import load_scenario, to_geojson
+from open_stoop.model import Parcel, SetbackSpec, ZoningRules
 
 RECT = [(0.0, 0.0), (30.0, 0.0), (30.0, 50.0), (0.0, 50.0), (0.0, 0.0)]
 RULES = ZoningRules(taks=0.40, kaks=2.00, hmaks=21.0, floor_height=3.5)
@@ -148,7 +148,7 @@ def test_geojson_rejects_non_metre_projected_crs():
 
 def _scenario_with_srid(tmp_path, srid):
     scenario = {
-        "format": "parcelmassing-scenario",
+        "format": "open-stoop-scenario",
         "version": 1,
         "coordinate_system": {"type": "local_planar", "unit": "metre", "srid": srid},
         "parcel": {"label": "p", "rings": [[[0, 0], [30, 0], [30, 50], [0, 50], [0, 0]]]},

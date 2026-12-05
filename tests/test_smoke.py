@@ -1,4 +1,4 @@
 def test_imports():
-    import parcelmassing
+    import open_stoop
 
-    assert parcelmassing.__version__ == "0.1.0"
+    assert open_stoop.__version__ == "0.1.0"

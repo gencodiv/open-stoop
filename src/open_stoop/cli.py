@@ -1,4 +1,4 @@
-"""Command-line interface for ParcelMassing."""
+"""Command-line interface for Open Stoop."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from . import __version__
 from .compare import compare
 from .compliance import check_massing
 from .envelope import compute_envelope
-from .errors import ParcelMassingError
+from .errors import OpenStoopError
 from .generators import generate_family
 from .io import (
     build_envelope_document,
@@ -29,7 +29,7 @@ from .model import ComplianceReport, CoordinateSystem, Parcel, SetbackSpec, Zoni
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="parcelmassing",
+        prog="open-stoop",
         description="Compare buildable massings from setbacks, coverage, height and FAR.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -122,9 +122,9 @@ def _run_compare(args: argparse.Namespace) -> int:
     massings = generate_family(parcel, envelope, zoning)
     reports = {m.label: check_massing(m, parcel, envelope, zoning) for m in massings}
     if args.left not in reports:
-        raise ParcelMassingError(f"unknown massing '{args.left}'")
+        raise OpenStoopError(f"unknown massing '{args.left}'")
     if args.right not in reports:
-        raise ParcelMassingError(f"unknown massing '{args.right}'")
+        raise OpenStoopError(f"unknown massing '{args.right}'")
     comparison = compare(reports[args.left], reports[args.right])
     if args.format == "csv":
         lines = ["metric,left,right,unit"]
@@ -150,7 +150,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_compare(args)
         parser.error(f"unknown command '{args.command}'")
         return 1
-    except ParcelMassingError as exc:
+    except OpenStoopError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     except OSError as exc:

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from parcelmassing.cli import main
+from open_stoop.cli import main
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
 TOLERANCE = 1e-6
@@ -154,7 +154,7 @@ def test_two_exteriors_export_as_a_multipolygon_without_holes(tmp_path):
     pytest.importorskip("pyproj")
 
     scenario = {
-        "format": "parcelmassing-scenario",
+        "format": "open-stoop-scenario",
         "version": 1,
         "coordinate_system": {"type": "local_planar", "unit": "metre"},
         "parcel": {

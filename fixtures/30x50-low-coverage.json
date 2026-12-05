@@ -1,5 +1,5 @@
 {
-  "format": "parcelmassing-scenario",
+  "format": "open-stoop-scenario",
   "version": 1,
   "coordinate_system": {"type": "local_planar", "unit": "metre"},
   "parcel": {
