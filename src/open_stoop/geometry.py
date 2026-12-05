@@ -531,22 +531,22 @@ def offset_ring_inward(ring: Sequence[Point], distances: Sequence[float]) -> Rin
 
     diameter = _ring_diameter(pts[:-1])
     miters = _mitered_vertices(lines)
-    if _satisfies_halfplanes(miters, lines, diameter):
-        offset = miters + [miters[0]]
-        if signed_area(offset) <= EPS:
-            raise EmptyOffsetError("setbacks empty the envelope")
-        return offset
-
-    clipped = _clip_to_halfplanes(pts[:-1], lines)
-    scale = max(1.0, diameter)
-    deduped: list[Point] = []
-    for p in clipped:
-        if not deduped or not points_equal(deduped[-1], p, eps=1e-9 * scale):
-            deduped.append(p)
-    if len(deduped) > 1 and points_equal(deduped[0], deduped[-1], eps=1e-9 * scale):
-        deduped.pop()
-    if len(deduped) < 3 or abs(signed_area(deduped + [deduped[0]])) <= EPS:
+    clipped = not _satisfies_halfplanes(miters, lines, diameter)
+    vertices = _clip_to_halfplanes(pts[:-1], lines) if clipped else miters
+    out: list[Point] = []
+    for p in vertices:
+        if not out or not points_equal(out[-1], p):
+            out.append(p)
+    if len(out) > 1 and points_equal(out[0], out[-1]):
+        out.pop()
+    if len(out) < 3:
         raise EmptyOffsetError("setbacks empty the envelope")
-    start = min(range(len(deduped)), key=lambda i: (deduped[i][0], deduped[i][1]))
-    out = deduped[start:] + deduped[:start]
-    return out + [out[0]]
+    if clipped:
+        start = min(range(len(out)), key=out.__getitem__)
+        out = out[start:] + out[:start]
+    offset = out + [out[0]]
+    # Area divided by half the perimeter approximates the width of a thin sliver.
+    perimeter = sum(math.dist(a, b) for a, b in zip(offset, offset[1:]))
+    if signed_area(offset) <= 0.5 * perimeter * coordinate_tolerance(*pts, *out):
+        raise EmptyOffsetError("setbacks empty the envelope")
+    return offset

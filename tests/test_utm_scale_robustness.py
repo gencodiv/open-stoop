@@ -201,3 +201,13 @@ def test_small_scale_parcel_at_utm_origin():
     assert parcel.area == pytest.approx(15.0, abs=1e-6)
     envelope = compute_envelope(parcel, SetbackSpec(uniform=0.5))
     assert envelope.area == pytest.approx(8.0, abs=1e-6)
+
+
+@pytest.mark.parametrize("origin", [NORTH, SOUTH])
+@pytest.mark.parametrize("angle", [0.4, 0.7, 1.1])
+def test_rotated_setbacks_must_leave_resolvable_width(origin, angle):
+    parcel = Parcel.from_rings("rotated", [_place(RECT, origin, angle)])
+    with pytest.raises(EnvelopeError, match="empty"):
+        compute_envelope(parcel, SetbackSpec(uniform=15))
+    envelope = compute_envelope(parcel, SetbackSpec(uniform=14.9995))
+    assert envelope.area == pytest.approx(0.001 * 20.001, abs=1e-6)
