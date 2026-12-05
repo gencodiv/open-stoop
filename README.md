@@ -9,7 +9,7 @@
 <p align="center">
   <a href="#install">Install</a> ·
   <a href="#quick-start">Quick start</a> ·
-  <a href="#massing-family-30x50-m-parcel">3D Massing example</a> ·
+  <a href="#massing-family-3050-m-parcel">3D Massing example</a> ·
   <a href="#coordinate-policy">Coordinate policy</a> ·
   <a href="docs/usage.md">Usage</a> ·
   <a href="docs/architecture.md">Architecture</a>
