@@ -436,7 +436,10 @@ def offset_ring_inward(ring: Sequence[Point], distances: Sequence[float]) -> Rin
     diameter = _ring_diameter(pts[:-1])
     miters = _mitered_vertices(lines)
     if _satisfies_halfplanes(miters, lines, diameter):
-        return miters + [miters[0]]
+        offset = miters + [miters[0]]
+        if signed_area(offset) <= EPS:
+            raise EmptyOffsetError("setbacks empty the envelope")
+        return offset
 
     clipped = _clip_to_halfplanes(pts[:-1], lines)
     scale = max(1.0, diameter)

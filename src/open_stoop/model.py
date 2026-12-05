@@ -27,20 +27,9 @@ def _rotate_to_front_edge(ring: Ring, front_start: Point, front_end: Point) -> R
     ring is rotated so the edge carrying the input's first edge leads again.
     """
     open_ring = ring[:-1]
-    n = len(open_ring)
-    for i in range(n):
-        a, b = open_ring[i], open_ring[(i + 1) % n]
-        if (geometry.points_equal(a, front_start) and geometry.points_equal(b, front_end)) or (
-            geometry.points_equal(a, front_end) and geometry.points_equal(b, front_start)
-        ):
+    for i, (a, b) in enumerate(zip(ring, ring[1:])):
+        if geometry.on_segment(a, b, front_start) and geometry.on_segment(a, b, front_end):
             return open_ring[i:] + open_ring[:i] + [open_ring[i]]
-    # A collinear removal can merge the front edge into a longer edge; rotate
-    # to the edge that carries it.
-    for point in (front_start, front_end):
-        for i in range(n):
-            a, b = open_ring[i], open_ring[(i + 1) % n]
-            if geometry.on_segment(a, b, point):
-                return open_ring[i:] + open_ring[:i] + [open_ring[i]]
     return ring
 
 

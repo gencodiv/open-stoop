@@ -32,3 +32,15 @@ def test_envelope_non_convex_raises():
     parcel = Parcel.from_rings("concave", [concave])
     with pytest.raises(EnvelopeError):
         compute_envelope(parcel, SetbackSpec(uniform=1.0))
+
+
+def test_clockwise_subdivided_front_receives_setback():
+    ring = [(30, 0), (15, 0), (0, 0), (0, 50), (30, 50), (30, 0)]
+    envelope = compute_envelope(Parcel.from_rings("p", [ring]), SetbackSpec(front=10, side=0, rear=0))
+    assert envelope.area == 1200
+    assert min(y for _, y in envelope.rings[0]) == 10
+
+
+def test_setback_collapsing_parcel_to_line_is_empty():
+    with pytest.raises(EnvelopeError, match="empty"):
+        compute_envelope(_parcel(), SetbackSpec(uniform=15))
