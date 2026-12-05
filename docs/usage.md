@@ -32,19 +32,19 @@ A scenario is a JSON document. Coordinates are local planar metres.
 
 `taks` is the coverage ceiling (fraction of parcel area), `kaks` the
 floor-area-ratio ceiling (multiple of parcel area), `hmaks` the height ceiling
-in metres and `floor_height` the floor-to-floor height in metres. Setbacks are
-either `{"uniform": d}` or per-role `{"front", "side", "rear",
-"secondary_front"}` on a quadrilateral, where edge 0 is the front, edge 1 the
-side, edge 2 the rear and edge 3 the secondary front (defaulting to the side
-value).
+in metres and `floor_height` the floor-to-floor height in metres. Use `{"uniform": d}` for the same setback on every edge.
+For a quadrilateral, you can instead supply distances in metres for
+`front`, `side`, `rear` and `secondary_front`. These correspond to the four
+sides in the order you enter them, starting with the first edge, for either
+clockwise or counter-clockwise input. Supply at least one of `front`, `side`
+or `rear`. Each omitted value among those three defaults to zero.
+`secondary_front` defaults to the side distance. For example,
+`{"front": 2, "side": 3}` applies 2, 3, 0 and 3 metres in input order.
 
-Rings may be clockwise or counter-clockwise; the engine normalizes them to
-counter-clockwise, and the input's first edge stays the front across that
-normalization. Collinear intermediate vertices are dropped automatically, so
+Collinear intermediate vertices are dropped automatically, so
 a rectangle described with an extra point on an edge parses the same as the
 plain rectangle, including a ring that starts on such a point. A ring must be closed (first and last vertex equal), have no
-zero-length edge, not self-intersect, and have non-zero area. Two exterior
-rings must not overlap (they may touch only at isolated vertices). A scenario
+zero-length edge, not self-intersect, and have non-zero area. Exterior rings may share a vertex or an edge. Their interiors must be disjoint. A scenario
 with malformed JSON, non-finite or non-numeric values, an unknown setback key,
 a missing file, or an empty ring list is rejected with a clean error rather
 than a traceback.
