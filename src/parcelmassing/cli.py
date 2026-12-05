@@ -153,6 +153,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ParcelMassingError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    except OSError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

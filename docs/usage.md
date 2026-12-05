@@ -86,3 +86,9 @@ are refused because they would label metre coordinates as degrees. Without a
 CRS the command refuses rather than labelling metre coordinates as degrees. A
 parcel with several exterior rings is emitted as an RFC 7946 `MultiPolygon`,
 never as a polygon with holes.
+
+A scenario that declares `coordinate_system.srid` is checked when it loads, not
+only when it is exported. The declared SRID must be a projected metre CRS, and
+the check needs pyproj. A declared SRID that is geographic, vertical, compound,
+in another unit, or unrecognised is refused at load, so no exported document
+pairs metre coordinates with a degree CRS.

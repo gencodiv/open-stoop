@@ -72,7 +72,8 @@ can land two corners a hair apart on a shared axis (for example `4.9` versus
 
 The engine is planar and works in local metres. It does no reprojection and
 accepts no curved rings. The planar JSON document declares its frame; RFC 7946
-GeoJSON is emitted only through a real CRS transform. See
+GeoJSON is emitted only through a real CRS transform. A declared `srid` is
+verified when the scenario loads and must be a projected metre CRS. See
 `ADR/0002-coordinate-systems.md`.
 
 ## Limitations

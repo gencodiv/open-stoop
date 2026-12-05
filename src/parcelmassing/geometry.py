@@ -48,27 +48,31 @@ def floor_div(numerator: float, denominator: float) -> int:
 
 
 def remove_collinear_vertices(ring: Sequence[Point]) -> Ring:
-    """Drop interior vertices that lie on the straight segment between their
-    two neighbours.
+    """Drop vertices that lie on the straight segment between their two
+    neighbours, including the vertex a ring happens to start on.
 
-    A valid ring with a collinear intermediate vertex describes the same
-    geometry without it, and the mitered inward offset needs the simplified
-    form (two collinear adjacent edges would otherwise offset to parallel
-    lines with no intersection). The first and closing vertices are preserved.
+    A valid ring with a collinear vertex describes the same geometry without
+    it, and the mitered inward offset needs the simplified form (two collinear
+    adjacent edges would otherwise offset to parallel lines with no
+    intersection). The ring is walked as a cycle, so the result does not depend
+    on which vertex the caller listed first.
     """
     pts = list(ring)
     if len(pts) < 4:
         return pts
-    out: Ring = [pts[0]]
-    for i in range(1, len(pts) - 1):
-        a = out[-1]
-        b = pts[i]
-        c = pts[i + 1]
-        if abs(_cross(a, b, c)) <= EPS and _on_segment(a, c, b):
-            continue
-        out.append(b)
-    out.append(pts[-1])
-    return out
+    open_ring = pts[:-1]
+    changed = True
+    while changed and len(open_ring) > 3:
+        changed = False
+        for i in range(len(open_ring)):
+            a = open_ring[i - 1]
+            b = open_ring[i]
+            c = open_ring[(i + 1) % len(open_ring)]
+            if abs(_cross(a, b, c)) <= EPS and _on_segment(a, c, b):
+                del open_ring[i]
+                changed = True
+                break
+    return open_ring + [open_ring[0]]
 
 
 def _cross(o: Point, a: Point, b: Point) -> float:

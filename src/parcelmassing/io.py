@@ -41,6 +41,8 @@ def _read_json(path: str | Path) -> Any:
         raise FormatError(f"scenario file not found: {path}") from exc
     except json.JSONDecodeError as exc:
         raise FormatError(f"invalid JSON in {path}: {exc}") from exc
+    except OSError as exc:
+        raise FormatError(f"cannot read scenario file {path}: {exc.strerror or exc}") from exc
 
 
 def _as_float(value: Any, name: str) -> float:
@@ -70,8 +72,12 @@ def _parse_coordinate_system(raw: Any) -> CoordinateSystem:
         )
     if unit != PLANAR_UNIT:
         raise FormatError("coordinate_system.unit must be 'metre'")
-    if srid is not None and not isinstance(srid, str):
-        raise FormatError("coordinate_system.srid must be a string CRS identifier")
+    if srid is not None:
+        if not isinstance(srid, str):
+            raise FormatError("coordinate_system.srid must be a string CRS identifier")
+        # The declared CRS is verified here, at the boundary, so no document
+        # leaves the engine pairing metre coordinates with a degree CRS.
+        _validate_projected_metre_crs(srid)
     return CoordinateSystem(type=cs_type, unit=unit, srid=srid)
 
 
@@ -368,7 +374,12 @@ def _validate_projected_metre_crs(crs: str) -> None:
     compound (EPSG:4326+5773) CRS would label metre coordinates as degrees, so
     they are refused here before any transform runs.
     """
-    from pyproj import CRS
+    try:
+        from pyproj import CRS
+    except ImportError as exc:
+        raise FormatError(
+            "verifying a CRS needs pyproj; install with 'pip install parcelmassing[geo]'"
+        ) from exc
 
     try:
         proj = CRS.from_user_input(crs)
