@@ -94,11 +94,21 @@ def _block_ring(min_x: float, min_y: float, width: float, depth: float) -> Ring:
 def _maximum_envelope_massing(
     label: str, envelope: BuildableEnvelope, rules: ZoningRules, parcel: Parcel
 ) -> Massing:
+    # The GFA budget is parcel-wide, so on a multipart envelope it is divided
+    # between the parts in proportion to their footprints; giving each part
+    # the full budget overshoots KAKS by the part count. Storeys are also
+    # capped by Hmaks, as on every other massing.
     max_gfa = rules.kaks * parcel.area
+    max_floors = rules.max_floors()
+    footprints = [geometry.shoelace_area(ring) for ring in envelope.rings]
+    total = sum(footprints)
     blocks: list[Block] = []
-    for ring in envelope.rings:
-        footprint = geometry.shoelace_area(ring)
-        floors = max(1, geometry.floor_div(max_gfa, footprint)) if footprint > 0 else 1
+    for ring, footprint in zip(envelope.rings, footprints):
+        if footprint > 0 and total > 0:
+            share = max_gfa * footprint / total
+            floors = max(1, min(max_floors, geometry.floor_div(share, footprint)))
+        else:
+            floors = 1
         blocks.append(
             Block(
                 label=label,
@@ -118,10 +128,17 @@ def _slab_massing(
     rules: ZoningRules,
 ) -> Massing:
     max_footprint = rules.taks * parcel.area
-    target = min(max_footprint, envelope.area)
+    max_gfa = rules.kaks * parcel.area
+    # The footprint is bounded by coverage, by the envelope, and by the FAR
+    # budget itself: a one-floor slab must already fit under KAKS.
+    target = min(max_footprint, max_gfa, envelope.area)
+    if target <= _EPS:
+        raise InfeasibleError("no positive footprint fits the rules")
+    floors = min(rules.max_floors(), geometry.floor_div(max_gfa, target))
+    if floors < 1:
+        raise InfeasibleError("hmaks is smaller than one floor")
     width, depth = _rectangle_for_area(rect, target)
     min_x, min_y, _, _ = rect
-    floors = max(1, geometry.floor_div(rules.kaks * parcel.area, target))
     block = Block(
         label="slab",
         ring=_block_ring(min_x, min_y, width, depth),
@@ -141,7 +158,13 @@ def _tower_massing(
     floors = rules.max_floors()
     if floors < 1:
         raise InfeasibleError("hmaks is smaller than one floor")
-    target = min(math.floor(rules.kaks * parcel.area / floors), envelope.area)
+    max_gfa = rules.kaks * parcel.area
+    # The footprint is the continuous FAR share of one floor, bounded by
+    # coverage and by the envelope. Flooring it to whole square metres dropped
+    # sub-metre candidates entirely and shaved fractional ones.
+    target = min(max_gfa / floors, rules.taks * parcel.area, envelope.area)
+    if target <= _EPS:
+        raise InfeasibleError("no positive footprint fits the rules")
     width, depth = _rectangle_for_area(rect, target)
     min_x, min_y, _, _ = rect
     block = Block(
