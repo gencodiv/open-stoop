@@ -17,20 +17,16 @@ Point = tuple[float, float]
 Ring = list[Point]
 
 
-def _rotate_to_front_edge(ring: Ring, front_start: Point, front_end: Point) -> Ring:
-    """Rotate a normalized ring so edge 0 is the input's front edge.
-
-    ``front_start`` and ``front_end`` are the first two vertices of the ring
-    as the user wrote it. Reversing a clockwise ring moves its first edge to
-    the end, and dropping a collinear start vertex shifts every edge index;
-    either would silently reassign the front setback to another side. The
-    ring is rotated so the edge carrying the input's first edge leads again.
-    """
-    open_ring = ring[:-1]
-    for i, (a, b) in enumerate(zip(ring, ring[1:])):
-        if geometry.on_segment(a, b, front_start) and geometry.on_segment(a, b, front_end):
-            return open_ring[i:] + open_ring[:i] + [open_ring[i]]
-    return ring
+def _normalize_parcel_ring(ring: Ring) -> Ring:
+    """Simplify in input order so the first physical edge keeps its role."""
+    vertices = geometry.remove_collinear_vertices(ring)[:-1]
+    # If the first vertex was removed, its edge spans the closing seam.
+    if vertices[0] != ring[0]:
+        vertices = vertices[-1:] + vertices[:-1]
+    if geometry.signed_area(ring) < 0:
+        # Reverse the traversal but keep the same physical edge first.
+        vertices = [vertices[1], vertices[0], *reversed(vertices[2:])]
+    return vertices + [vertices[0]]
 
 
 @dataclass(frozen=True)
@@ -77,19 +73,7 @@ class Parcel:
                     raise ParcelValidationError(
                         f"parcel '{label}' has overlapping exterior rings"
                     )
-        # Canonicalize: normalize every ring to counter-clockwise and drop
-        # collinear intermediate vertices so the mitered offset and rectangle
-        # detection see the ring the user meant. Clockwise and counter-clockwise
-        # input both describe the same parcel and are accepted. Either step can
-        # move the input's first edge, so the ring is rotated back afterwards:
-        # edge 0 is the front by contract.
-        normalized: list[list[Point]] = []
-        for ring in parsed:
-            front_start, front_end = ring[0], ring[1]
-            if geometry.signed_area(ring) < 0:
-                ring = list(reversed(ring))
-            simplified = geometry.remove_collinear_vertices(ring)
-            normalized.append(_rotate_to_front_edge(simplified, front_start, front_end))
+        normalized = [_normalize_parcel_ring(ring) for ring in parsed]
         area = sum(geometry.shoelace_area(r) for r in normalized)
         return cls(label=label, rings=tuple(normalized), area=area)
 

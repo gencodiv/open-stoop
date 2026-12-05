@@ -44,3 +44,18 @@ def test_clockwise_subdivided_front_receives_setback():
 def test_setback_collapsing_parcel_to_line_is_empty():
     with pytest.raises(EnvelopeError, match="empty"):
         compute_envelope(_parcel(), SetbackSpec(uniform=15))
+
+
+def test_split_front_at_projected_coordinates_keeps_physical_side():
+    ring = [
+        (668002.7511884461, 4542005.009072908),
+        (668001.6552135001, 4542003.013637656),
+        (668000.0, 4542000.0),
+        (667973.1603359701, 4542014.7414451605),
+        (667977.6448505571, 4542022.906374958),
+        (668004.484514587, 4542008.164929798),
+    ]
+    parcel = Parcel.from_rings("split front", [ring + [ring[0]]])
+    assert set(parcel.rings[0][:2]) == {ring[2], ring[5]}
+    with pytest.raises(EnvelopeError, match="empty"):
+        compute_envelope(parcel, SetbackSpec(front=0.82, side=10.65, rear=0.23))

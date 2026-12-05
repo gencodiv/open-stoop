@@ -68,7 +68,12 @@ def remove_collinear_vertices(ring: Sequence[Point]) -> Ring:
             a = open_ring[i - 1]
             b = open_ring[i]
             c = open_ring[(i + 1) % len(open_ring)]
-            if abs(_cross(a, b, c)) <= EPS and _on_segment(a, c, b):
+            # Perpendicular error is a length in metres, independent of edge length.
+            span = math.dist(a, c)
+            if span and abs(_cross(a, c, b)) <= EPS * span and (
+                min(a[0], c[0]) - EPS <= b[0] <= max(a[0], c[0]) + EPS
+                and min(a[1], c[1]) - EPS <= b[1] <= max(a[1], c[1]) + EPS
+            ):
                 del open_ring[i]
                 changed = True
                 break
