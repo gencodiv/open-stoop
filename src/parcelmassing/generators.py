@@ -25,11 +25,17 @@ from .errors import InfeasibleError
 from .model import Block, BuildableEnvelope, Massing, Parcel, Ring, ZoningRules
 
 _EPS = 1e-6
+_RECT_EPS = 1e-6
 
 
 def _envelope_rectangle(rings: tuple[Ring, ...]) -> tuple[float, float, float, float] | None:
     """Return (min_x, min_y, width, depth) when the envelope is one axis-aligned
-    rectangle, else None. The starting corner is not assumed."""
+    rectangle, else None. The starting corner is not assumed.
+
+    The mitered offset can land the four corners a hair apart on their shared
+    axes (for example 4.9 versus 4.899999999999999), so corners are matched
+    with a tolerance rather than exact float equality.
+    """
     if len(rings) != 1:
         return None
     ring = rings[0]
@@ -40,20 +46,21 @@ def _envelope_rectangle(rings: tuple[Ring, ...]) -> tuple[float, float, float, f
     ys = [p[1] for p in pts]
     min_x, max_x = min(xs), max(xs)
     min_y, max_y = min(ys), max(ys)
-    corners = {(min_x, min_y), (max_x, min_y), (max_x, max_y), (min_x, max_y)}
-    if set(pts) != corners:
-        return None
-    for i in range(4):
-        x1, y1 = pts[i]
-        x2, y2 = pts[(i + 1) % 4]
-        if not (abs(x1 - x2) <= _EPS or abs(y1 - y2) <= _EPS):
-            return None
-        if math.hypot(x1 - x2, y1 - y2) <= _EPS:
-            return None
     width = max_x - min_x
     depth = max_y - min_y
     if width <= _EPS or depth <= _EPS:
         return None
+    corners = [(min_x, min_y), (max_x, min_y), (max_x, max_y), (min_x, max_y)]
+    matched = [False] * 4
+    for p in pts:
+        found = False
+        for k, corner in enumerate(corners):
+            if not matched[k] and math.hypot(p[0] - corner[0], p[1] - corner[1]) <= _RECT_EPS:
+                matched[k] = True
+                found = True
+                break
+        if not found:
+            return None
     return (min_x, min_y, width, depth)
 
 
@@ -91,7 +98,7 @@ def _maximum_envelope_massing(
     blocks: list[Block] = []
     for ring in envelope.rings:
         footprint = geometry.shoelace_area(ring)
-        floors = max(1, int(max_gfa // footprint)) if footprint > 0 else 1
+        floors = max(1, geometry.floor_div(max_gfa, footprint)) if footprint > 0 else 1
         blocks.append(
             Block(
                 label=label,
@@ -114,7 +121,7 @@ def _slab_massing(
     target = min(max_footprint, envelope.area)
     width, depth = _rectangle_for_area(rect, target)
     min_x, min_y, _, _ = rect
-    floors = max(1, int(rules.kaks * parcel.area // target))
+    floors = max(1, geometry.floor_div(rules.kaks * parcel.area, target))
     block = Block(
         label="slab",
         ring=_block_ring(min_x, min_y, width, depth),
@@ -148,13 +155,22 @@ def _tower_massing(
 
 
 def generate_family(parcel: Parcel, envelope: BuildableEnvelope, rules: ZoningRules) -> list[Massing]:
-    """Generate the massing family, largest first is not assumed; order is fixed."""
+    """Generate the massing family, largest first is not assumed; order is fixed.
+
+    ``maximum-envelope`` is always produced. ``slab`` and ``tower`` are produced
+    only when the envelope is one axis-aligned rectangle and the typology can
+    be generated under the rules; an infeasible member is omitted so it cannot
+    suppress the rest of the family.
+    """
     massings: list[Massing] = [
         _maximum_envelope_massing("maximum-envelope", envelope, rules, parcel)
     ]
     rect = _envelope_rectangle(envelope.rings)
     if rect is None:
         return massings
-    massings.append(_slab_massing(parcel, envelope, rect, rules))
-    massings.append(_tower_massing(parcel, envelope, rect, rules))
+    for generator in (_slab_massing, _tower_massing):
+        try:
+            massings.append(generator(parcel, envelope, rect, rules))
+        except InfeasibleError:
+            continue
     return massings

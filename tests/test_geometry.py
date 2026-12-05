@@ -60,3 +60,21 @@ def test_offset_rectangle_by_uniform_five():
     offset = geometry.offset_ring_inward(rect, [5.0, 5.0, 5.0, 5.0])
     assert offset == [(5.0, 5.0), (25.0, 5.0), (25.0, 45.0), (5.0, 45.0), (5.0, 5.0)]
     assert geometry.shoelace_area(offset) == 800.0
+
+
+def test_floor_div_snaps_exact_decimal_ratios():
+    assert geometry.floor_div(12.6, 4.2) == 3
+    assert geometry.floor_div(0.3, 0.1) == 3
+    assert geometry.floor_div(14.7, 4.9) == 3
+    assert geometry.floor_div(3068.3, 613.6600000000001) == 5
+
+
+def test_floor_div_rejects_over_limit():
+    assert geometry.floor_div(2.999, 1.0) == 2
+    assert geometry.floor_div(5.9, 1.0) == 5
+
+
+def test_remove_collinear_vertices():
+    ring = [(0.0, 0.0), (15.0, 0.0), (30.0, 0.0), (30.0, 50.0), (0.0, 50.0), (0.0, 0.0)]
+    simplified = geometry.remove_collinear_vertices(ring)
+    assert simplified == [(0.0, 0.0), (30.0, 0.0), (30.0, 50.0), (0.0, 50.0), (0.0, 0.0)]

@@ -29,6 +29,8 @@ class Parcel:
 
     @classmethod
     def from_rings(cls, label: str, rings: Sequence[Sequence[Point]]) -> "Parcel":
+        if not rings:
+            raise ParcelValidationError(f"parcel '{label}' has no rings")
         parsed = [list(r) for r in rings]
         for ring in parsed:
             if not geometry.ring_is_closed(ring):
@@ -43,12 +45,27 @@ class Parcel:
                 raise ParcelValidationError(
                     f"parcel '{label}' self-intersects"
                 )
-            if geometry.signed_area(ring) <= geometry.EPS:
+            if geometry.shoelace_area(ring) <= geometry.EPS:
                 raise ParcelValidationError(
-                    f"parcel '{label}' has zero or negative area"
+                    f"parcel '{label}' has zero area"
                 )
-        area = sum(geometry.shoelace_area(r) for r in parsed)
-        return cls(label=label, rings=tuple(parsed), area=area)
+        for i in range(len(parsed)):
+            for j in range(i + 1, len(parsed)):
+                if geometry.rings_overlap(parsed[i], parsed[j]):
+                    raise ParcelValidationError(
+                        f"parcel '{label}' has overlapping exterior rings"
+                    )
+        # Canonicalize: normalize every ring to counter-clockwise and drop
+        # collinear intermediate vertices so the mitered offset and rectangle
+        # detection see the ring the user meant. Clockwise and counter-clockwise
+        # input both describe the same parcel and are accepted.
+        normalized: list[list[Point]] = []
+        for ring in parsed:
+            if geometry.signed_area(ring) < 0:
+                ring = list(reversed(ring))
+            normalized.append(geometry.remove_collinear_vertices(ring))
+        area = sum(geometry.shoelace_area(r) for r in normalized)
+        return cls(label=label, rings=tuple(normalized), area=area)
 
 
 @dataclass(frozen=True)
@@ -120,7 +137,7 @@ class ZoningRules:
             raise ValueError("floor_height must be positive")
 
     def max_floors(self) -> int:
-        return int(self.hmaks // self.floor_height)
+        return geometry.floor_div(self.hmaks, self.floor_height)
 
 
 @dataclass(frozen=True)

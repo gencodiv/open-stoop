@@ -19,8 +19,12 @@ judged against the rules.
 Five invariants make the model honest. A parcel fails at I1. A massing fails at
 I2 through I5. Floating point comparisons use a tolerance of `1e-6`.
 
-- I1. Valid parcel. Every ring is closed, no edge has zero length, no ring
-  self-intersects, and the outer ring has positive shoelace area.
+- I1. Valid parcel. There is at least one ring; every ring is closed, no edge
+  has zero length, no ring self-intersects, every ring has non-zero area, and
+  no two exterior rings overlap (they may touch only at isolated vertices).
+  Rings may be clockwise or counter-clockwise and are normalized to
+  counter-clockwise; collinear intermediate vertices are dropped without
+  changing the geometry.
 - I2. Setback containment. Every block lies fully inside the buildable
   envelope. Area alone does not prove this; the engine does real in-polygon
   containment, not a rectangle-equivalent estimate.
@@ -31,14 +35,35 @@ I2 through I5. Floating point comparisons use a tolerance of `1e-6`.
 The binding constraint is the largest load ratio of coverage, FAR and height. A
 value at or below 1.0 is compliant.
 
+## Numerical policy
+
+Geometry predicates use a tolerance of `1e-9` and compliance checks a tolerance
+of `1e-6`, so a value exactly at its limit counts as compliant.
+
+Floor counts are computed with `floor(numerator / denominator)` after snapping
+quotients that are within `1e-9` of an integer up to that integer. Zoning
+numbers are entered as decimals but stored as binary floats, so an
+ exactly-divisible ratio such as `12.6 / 4.2` or `0.3 / 0.1` can land a hair
+below the integer; without the snap a legal storey would be lost. The tolerance
+is one part per billion of a storey, far below any construction tolerance, so a
+genuinely over-limit ratio (for example `2.999` floors) is still floored down.
+
+Axis-aligned rectangle detection in the generators matches corners with a
+`1e-6` tolerance rather than exact float equality, because the mitered offset
+can land two corners a hair apart on a shared axis (for example `4.9` versus
+`4.899999999999999`).
+
 ## Generation and comparison
 
 1. Validate the parcel against I1.
 2. Compute the buildable envelope from the setbacks.
 3. Generate the family. `maximum-envelope` is the reference box; `slab`
-   maximises coverage; `tower` maximises height. Floors derive from the FAR
-   target with `floors = floor(max_gfa / footprint)` so a massing cannot
-   overshoot FAR.
+   maximises coverage; `tower` maximises height. `slab` and `tower` are
+   produced only for an axis-aligned rectangular envelope. Floors derive from
+   the FAR target with `floors = floor(max_gfa / footprint)` so a massing
+   cannot overshoot FAR. A member that cannot be generated under the rules
+   (for example a tower when `hmaks` is below one floor) is omitted rather than
+   failing the whole family; `maximum-envelope` is always present.
 4. Check every massing against I2 through I5. A failing massing is reported,
    never silently patched.
 5. Compare any two reports with the binding constraint named.
@@ -49,6 +74,19 @@ The engine is planar and works in local metres. It does no reprojection and
 accepts no curved rings. The planar JSON document declares its frame; RFC 7946
 GeoJSON is emitted only through a real CRS transform. See
 `ADR/0002-coordinate-systems.md`.
+
+## Limitations
+
+- Concavity. The v1 setback offset supports convex exterior rings only. A
+  non-convex parcel raises an error that tells the caller to split it into
+  convex pieces and run each piece.
+- Holes. Parcel rings are exteriors only; holes are a non-goal in v1.
+- Multi-ring parcels. Several exterior rings are supported and are emitted as
+  an RFC 7946 `MultiPolygon`, never as a polygon with holes. Exterior rings
+  must not overlap; rings that only touch at isolated vertices are accepted.
+- Typologies. `slab` and `tower` need an axis-aligned rectangular envelope; for
+  other convex envelopes the family contains only `maximum-envelope`. A
+  typology that cannot be generated under the rules is omitted from the family.
 
 ## Prior art
 

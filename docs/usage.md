@@ -38,6 +38,16 @@ either `{"uniform": d}` or per-role `{"front", "side", "rear",
 side, edge 2 the rear and edge 3 the secondary front (defaulting to the side
 value).
 
+Rings may be clockwise or counter-clockwise; the engine normalizes them to
+counter-clockwise. Collinear intermediate vertices are dropped automatically, so
+a rectangle described with an extra point on an edge parses the same as the
+plain rectangle. A ring must be closed (first and last vertex equal), have no
+zero-length edge, not self-intersect, and have non-zero area. Two exterior
+rings must not overlap (they may touch only at isolated vertices). A scenario
+with malformed JSON, non-finite or non-numeric values, an unknown setback key,
+a missing file, or an empty ring list is rejected with a clean error rather
+than a traceback.
+
 ## Commands
 
 ```
@@ -53,7 +63,9 @@ exits non-zero for an invalid or infeasible parcel.
 `family` generates the massing family and checks each member against the
 invariants. The family is `maximum-envelope` (the reference box), `slab` (max
 coverage) and `tower` (max height). The last two are produced only for an
-axis-aligned rectangular envelope.
+axis-aligned rectangular envelope; a typology that cannot be generated under
+the rules (for example a tower when `hmaks` is below one floor) is omitted, and
+`maximum-envelope` is always present.
 
 `compare` renders two massings side by side with the binding constraint named.
 
@@ -67,5 +79,10 @@ footprints from the coordinates rather than trusting the printed numbers.
 
 The planar JSON document declares `coordinate_system` and is not RFC 7946
 GeoJSON. RFC 7946 GeoJSON is produced only with `--geojson --crs EPSG:xxxx`,
-which runs a real transform through pyproj. Without a CRS the command refuses
-rather than labelling metre coordinates as degrees.
+which runs a real transform through pyproj. The CRS must be a projected,
+metre CRS: geographic (for example `EPSG:4326`, `OGC:CRS84`), geographic-3D
+(`EPSG:4979`), vertical-only (`EPSG:5773`) and compound (`EPSG:4326+5773`) CRS
+are refused because they would label metre coordinates as degrees. Without a
+CRS the command refuses rather than labelling metre coordinates as degrees. A
+parcel with several exterior rings is emitted as an RFC 7946 `MultiPolygon`,
+never as a polygon with holes.

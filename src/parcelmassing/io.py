@@ -9,6 +9,7 @@ through a real CRS transform and is refused otherwise. See
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -33,8 +34,27 @@ SCENARIO_FORMAT = "parcelmassing-scenario"
 
 
 def _read_json(path: str | Path) -> Any:
-    with open(path, "r", encoding="utf-8") as handle:
-        return json.load(handle)
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            return json.load(handle)
+    except FileNotFoundError as exc:
+        raise FormatError(f"scenario file not found: {path}") from exc
+    except json.JSONDecodeError as exc:
+        raise FormatError(f"invalid JSON in {path}: {exc}") from exc
+
+
+def _as_float(value: Any, name: str) -> float:
+    """Coerce a JSON value to a finite float, rejecting booleans, non-numbers
+    and non-finite values with a clean ``FormatError``."""
+    if isinstance(value, bool):
+        raise FormatError(f"{name} must be a number, not a boolean")
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exc:
+        raise FormatError(f"{name} must be a number") from exc
+    if not math.isfinite(number):
+        raise FormatError(f"{name} must be a finite number")
+    return number
 
 
 def _parse_coordinate_system(raw: Any) -> CoordinateSystem:
@@ -50,11 +70,25 @@ def _parse_coordinate_system(raw: Any) -> CoordinateSystem:
         )
     if unit != PLANAR_UNIT:
         raise FormatError("coordinate_system.unit must be 'metre'")
+    if srid is not None and not isinstance(srid, str):
+        raise FormatError("coordinate_system.srid must be a string CRS identifier")
     return CoordinateSystem(type=cs_type, unit=unit, srid=srid)
 
 
 def _ring_from_json(raw: Any) -> list[tuple[float, float]]:
-    return [(float(x), float(y)) for x, y in raw]
+    if not isinstance(raw, list):
+        raise FormatError("each ring must be a list of [x, y] vertices")
+    ring: list[tuple[float, float]] = []
+    for point in raw:
+        if not isinstance(point, (list, tuple)) or len(point) != 2:
+            raise FormatError("each ring vertex must be a [x, y] pair")
+        ring.append(
+            (
+                _as_float(point[0], "ring coordinate"),
+                _as_float(point[1], "ring coordinate"),
+            )
+        )
+    return ring
 
 
 def load_scenario(path: str | Path) -> tuple[Parcel, SetbackSpec, ZoningRules, CoordinateSystem]:
@@ -66,23 +100,45 @@ def load_scenario(path: str | Path) -> tuple[Parcel, SetbackSpec, ZoningRules, C
     if not isinstance(parcel_raw, dict) or "rings" not in parcel_raw:
         raise FormatError("scenario requires a parcel with rings")
     label = str(parcel_raw.get("label", "parcel"))
-    rings = [_ring_from_json(r) for r in parcel_raw["rings"]]
+    rings_raw = parcel_raw["rings"]
+    if not isinstance(rings_raw, list):
+        raise FormatError("parcel.rings must be a list of rings")
+    rings = [_ring_from_json(r) for r in rings_raw]
     parcel = Parcel.from_rings(label, rings)
 
     setback_raw = doc.get("setbacks", {})
+    if not isinstance(setback_raw, dict):
+        raise FormatError("setbacks must be an object")
     allowed = {"uniform", "front", "side", "rear", "secondary_front"}
     unknown = set(setback_raw) - allowed
     if unknown:
         raise FormatError(f"unknown setback keys: {sorted(unknown)}")
-    setbacks = SetbackSpec(**{k: setback_raw[k] for k in allowed if k in setback_raw})
+    setback_kwargs: dict[str, float] = {}
+    for key in allowed:
+        if key in setback_raw:
+            setback_kwargs[key] = _as_float(setback_raw[key], f"setbacks.{key}")
+            if setback_kwargs[key] < 0:
+                raise FormatError(f"setback '{key}' must not be negative")
+    try:
+        setbacks = SetbackSpec(**setback_kwargs)
+    except ValueError as exc:
+        raise FormatError(str(exc)) from exc
 
     zoning_raw = doc.get("zoning", {})
-    zoning = ZoningRules(
-        taks=float(zoning_raw["taks"]),
-        kaks=float(zoning_raw["kaks"]),
-        hmaks=float(zoning_raw["hmaks"]),
-        floor_height=float(zoning_raw["floor_height"]),
-    )
+    if not isinstance(zoning_raw, dict):
+        raise FormatError("zoning must be an object")
+    for key in ("taks", "kaks", "hmaks", "floor_height"):
+        if key not in zoning_raw:
+            raise FormatError(f"zoning requires '{key}'")
+    try:
+        zoning = ZoningRules(
+            taks=_as_float(zoning_raw["taks"], "zoning.taks"),
+            kaks=_as_float(zoning_raw["kaks"], "zoning.kaks"),
+            hmaks=_as_float(zoning_raw["hmaks"], "zoning.hmaks"),
+            floor_height=_as_float(zoning_raw["floor_height"], "zoning.floor_height"),
+        )
+    except ValueError as exc:
+        raise FormatError(str(exc)) from exc
     return parcel, setbacks, zoning, cs
 
 
@@ -303,6 +359,35 @@ def to_comparison_text(comparison: Comparison) -> str:
     return "\n".join(lines)
 
 
+def _validate_projected_metre_crs(crs: str) -> None:
+    """Raise ``FormatError`` unless ``crs`` is a projected CRS whose horizontal
+    axes are metres.
+
+    The engine's coordinates are planar metres. Geographic (EPSG:4326,
+    OGC:CRS84), geographic-3D (EPSG:4979), vertical-only (EPSG:5773) and
+    compound (EPSG:4326+5773) CRS would label metre coordinates as degrees, so
+    they are refused here before any transform runs.
+    """
+    from pyproj import CRS
+
+    try:
+        proj = CRS.from_user_input(crs)
+    except Exception as exc:
+        raise FormatError(f"unrecognized CRS '{crs}'") from exc
+    if not proj.is_projected:
+        raise FormatError(
+            f"CRS '{crs}' is not a projected CRS; GeoJSON needs projected metre "
+            "coordinates, not geographic, vertical or compound coordinates"
+        )
+    axes = proj.axis_info
+    if not axes:
+        raise FormatError(f"CRS '{crs}' has no horizontal axes")
+    if abs(axes[0].unit_conversion_factor - 1.0) > 1e-9:
+        raise FormatError(
+            f"CRS '{crs}' is not in metres; GeoJSON needs a projected metre CRS"
+        )
+
+
 def to_geojson(
     parcel: Parcel,
     envelope: BuildableEnvelope,
@@ -310,7 +395,12 @@ def to_geojson(
     crs: str,
 ) -> dict:
     """RFC 7946 GeoJSON via a real CRS transform from projected metres to
-    longitude/latitude. Refused when pyproj is absent or ``crs`` is empty."""
+    longitude/latitude. Refused when pyproj is absent, when ``crs`` is empty,
+    or when ``crs`` is not a projected, metre CRS.
+
+    A parcel with several exterior rings is emitted as a ``MultiPolygon`` so
+    the rings are never interpreted as holes.
+    """
     if not crs:
         raise FormatError(
             "GeoJSON (RFC 7946) needs a projected CRS for a real transform; "
@@ -323,16 +413,30 @@ def to_geojson(
             "GeoJSON output needs pyproj; install with 'pip install parcelmassing[geo]'"
         ) from exc
 
-    transformer = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
+    _validate_projected_metre_crs(crs)
+    try:
+        transformer = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
+    except Exception as exc:
+        raise FormatError(f"could not build a transform for CRS '{crs}': {exc}") from exc
 
     def tx(ring: Sequence[tuple[float, float]]) -> list[list[float]]:
         return [[lon, lat] for lon, lat in transformer.itransform(ring)]
 
+    if len(parcel.rings) == 1:
+        parcel_geometry: dict = {
+            "type": "Polygon",
+            "coordinates": [tx(parcel.rings[0])],
+        }
+    else:
+        parcel_geometry = {
+            "type": "MultiPolygon",
+            "coordinates": [[tx(r)] for r in parcel.rings],
+        }
     features: list[dict] = [
         {
             "type": "Feature",
             "properties": {"layer": "parcel", "label": parcel.label},
-            "geometry": {"type": "Polygon", "coordinates": [tx(r) for r in parcel.rings]},
+            "geometry": parcel_geometry,
         }
     ]
     for ring in envelope.rings:

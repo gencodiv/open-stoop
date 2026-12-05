@@ -19,6 +19,57 @@ Ring = list[Point]
 
 EPS = 1e-9
 
+# Floor thresholds. Zoning numbers are entered as decimals, but binary floating
+# point can place an exactly-divisible ratio a hair below the integer (for
+# example 12.6 / 4.2 and 0.3 / 0.1). Plain floor division then loses a legal
+# storey. A quotient within this tolerance of an integer is snapped up to it;
+# the tolerance is one part per billion of a storey, far below any construction
+# tolerance, so a genuinely over-limit ratio is still floored down.
+FLOOR_EPS = 1e-9
+
+
+def floor_div(numerator: float, denominator: float) -> int:
+    """Floor ``numerator / denominator``, snapping a quotient within
+    ``FLOOR_EPS`` of an integer up to that integer.
+
+    Decimal zoning numbers such as 12.6 / 4.2 are exactly divisible, but their
+    binary representation is not; without the snap, ``floor`` would drop a
+    legal storey. The tolerance is far below any construction tolerance, so a
+    genuinely over-limit ratio (say 2.999 in place of 3.0) is still floored
+    down.
+    """
+    if denominator <= 0:
+        raise ValueError("denominator must be positive")
+    quotient = numerator / denominator
+    nearest = round(quotient)
+    if abs(quotient - nearest) <= FLOOR_EPS:
+        return int(nearest)
+    return math.floor(quotient)
+
+
+def remove_collinear_vertices(ring: Sequence[Point]) -> Ring:
+    """Drop interior vertices that lie on the straight segment between their
+    two neighbours.
+
+    A valid ring with a collinear intermediate vertex describes the same
+    geometry without it, and the mitered inward offset needs the simplified
+    form (two collinear adjacent edges would otherwise offset to parallel
+    lines with no intersection). The first and closing vertices are preserved.
+    """
+    pts = list(ring)
+    if len(pts) < 4:
+        return pts
+    out: Ring = [pts[0]]
+    for i in range(1, len(pts) - 1):
+        a = out[-1]
+        b = pts[i]
+        c = pts[i + 1]
+        if abs(_cross(a, b, c)) <= EPS and _on_segment(a, c, b):
+            continue
+        out.append(b)
+    out.append(pts[-1])
+    return out
+
 
 def _cross(o: Point, a: Point, b: Point) -> float:
     return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
@@ -180,6 +231,43 @@ def polygon_contains_polygon(outer: Sequence[Point], inner: Sequence[Point]) -> 
             if segments_properly_intersect(a, b, c, d):
                 return False
     return True
+
+
+def rings_overlap(a: Sequence[Point], b: Sequence[Point]) -> bool:
+    """True when two closed rings share interior area.
+
+    A parcel's exterior rings must be disjoint in area: they may touch only at
+    isolated vertices. Proper edge crossings, one ring inside another, and
+    coincident rings all count as overlap.
+    """
+    pts_a = list(a)
+    pts_b = list(b)
+    for i in range(len(pts_a) - 1):
+        for j in range(len(pts_b) - 1):
+            if segments_properly_intersect(
+                pts_a[i], pts_a[i + 1], pts_b[j], pts_b[j + 1]
+            ):
+                return True
+    # A vertex or edge midpoint of one ring strictly inside the other means
+    # containment (a midpoint catches a ring whose vertices all sit on the
+    # boundary, such as a rotated square inscribed in a square).
+    for ring, other in ((pts_a, pts_b), (pts_b, pts_a)):
+        for p in ring[:-1]:
+            if point_in_polygon(p, other) > 0:
+                return True
+        for i in range(len(ring) - 1):
+            mid = (
+                (ring[i][0] + ring[i + 1][0]) / 2.0,
+                (ring[i][1] + ring[i + 1][1]) / 2.0,
+            )
+            if point_in_polygon(mid, other) > 0:
+                return True
+    # Coincident rings: each boundary carries every vertex of the other.
+    if all(point_in_polygon(p, pts_b) == 0 for p in pts_a[:-1]) and all(
+        point_in_polygon(p, pts_a) == 0 for p in pts_b[:-1]
+    ):
+        return True
+    return False
 
 
 def _line_intersection(

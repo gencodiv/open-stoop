@@ -21,7 +21,8 @@ def test_parcel_rejects_collinear_degenerate():
 
 def test_parcel_area_sums_rings():
     ring = [(0.0, 0.0), (30.0, 0.0), (30.0, 50.0), (0.0, 50.0), (0.0, 0.0)]
-    parcel = Parcel.from_rings("two", [ring, ring])
+    second = [(100.0, 0.0), (130.0, 0.0), (130.0, 50.0), (100.0, 50.0), (100.0, 0.0)]
+    parcel = Parcel.from_rings("two", [ring, second])
     assert parcel.area == 3000.0
 
 

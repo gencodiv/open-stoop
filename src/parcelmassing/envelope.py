@@ -23,8 +23,18 @@ def compute_envelope(parcel: Parcel, setbacks: SetbackSpec) -> BuildableEnvelope
                 "split the parcel into convex pieces and run each piece"
             )
         distances = setbacks.edge_distances(ring)
-        offset = geometry.offset_ring_inward(ring, distances)
+        try:
+            offset = geometry.offset_ring_inward(ring, distances)
+        except ValueError as exc:
+            raise EnvelopeError(f"could not offset parcel: {exc}") from exc
         if geometry.signed_area(offset) <= geometry.EPS:
+            raise EnvelopeError(
+                "setback envelope is empty: a setback is larger than half the parcel"
+            )
+        # An inward offset must shrink a convex ring. When the setback exceeds
+        # half the parcel in every direction the offset inverts yet keeps a
+        # positive signed area; reject that grown, inverted envelope too.
+        if geometry.shoelace_area(offset) > geometry.shoelace_area(ring):
             raise EnvelopeError(
                 "setback envelope is empty: a setback is larger than half the parcel"
             )

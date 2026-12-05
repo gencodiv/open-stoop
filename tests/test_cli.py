@@ -80,3 +80,55 @@ def test_envelope_geojson_without_crs_exits_nonzero(capsys):
     err = capsys.readouterr().err
     assert code == 2
     assert "refusing" in err
+
+
+def test_missing_file_exits_clean(capsys):
+    code = main(["validate", "/nonexistent/scenario.json"])
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "not found" in err
+    assert "Traceback" not in err
+
+
+def test_invalid_json_exits_clean(capsys, tmp_path):
+    bad = tmp_path / "bad.json"
+    bad.write_text("{not json")
+    code = main(["validate", str(bad)])
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "invalid JSON" in err
+    assert "Traceback" not in err
+
+
+def test_nonfinite_zoning_exits_clean(capsys, tmp_path):
+    # Build a scenario with a NaN kaks by text replacement, not a JSON round-trip
+    # (json.dumps would refuse or corrupt the NaN token).
+    raw = open(_scenario("30x50.json")).read()
+    raw = raw.replace('"kaks": 2.00', '"kaks": NaN')
+    bad = tmp_path / "nan.json"
+    bad.write_text(raw)
+    code = main(["validate", str(bad)])
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "finite" in err
+    assert "Traceback" not in err
+
+
+def test_empty_rings_exits_clean(capsys, tmp_path):
+    import json
+
+    doc = {
+        "format": "parcelmassing-scenario",
+        "version": 1,
+        "coordinate_system": {"type": "local_planar", "unit": "metre"},
+        "parcel": {"label": "empty", "rings": []},
+        "setbacks": {"uniform": 5.0},
+        "zoning": {"taks": 0.40, "kaks": 2.00, "hmaks": 21.0, "floor_height": 3.5},
+    }
+    path = tmp_path / "empty.json"
+    path.write_text(json.dumps(doc))
+    code = main(["validate", str(path)])
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "no rings" in err
+    assert "Traceback" not in err
