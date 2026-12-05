@@ -10,10 +10,11 @@ from .model import BuildableEnvelope, Parcel, SetbackSpec
 def compute_envelope(parcel: Parcel, setbacks: SetbackSpec) -> BuildableEnvelope:
     """Compute the buildable envelope for every exterior ring.
 
-    v1 offsets convex rings only. A setback larger than half a dimension
-    empties the envelope, and a setback that would split a shape raises an
-    error rather than returning a guess. The caller normalizes coordinates
-    first; the engine does no reprojection.
+    v1 offsets convex rings only. The offset is the exact intersection of the
+    per-edge offset half-planes, so an edge eliminated by a large setback is
+    handled correctly and an empty intersection raises an error rather than
+    returning a phantom envelope. The caller normalizes coordinates first;
+    the engine does no reprojection.
     """
     offset_rings: list[list[tuple[float, float]]] = []
     for ring in parcel.rings:
@@ -26,22 +27,11 @@ def compute_envelope(parcel: Parcel, setbacks: SetbackSpec) -> BuildableEnvelope
         try:
             offset = geometry.offset_ring_inward(ring, distances)
         except ValueError as exc:
+            if "empty" in str(exc):
+                raise EnvelopeError(
+                    "setback envelope is empty: the setbacks leave no buildable area"
+                ) from exc
             raise EnvelopeError(f"could not offset parcel: {exc}") from exc
-        if geometry.signed_area(offset) <= geometry.EPS:
-            raise EnvelopeError(
-                "setback envelope is empty: a setback is larger than half the parcel"
-            )
-        # An inward offset must shrink a convex ring. When the setback exceeds
-        # half the parcel in every direction the offset inverts yet keeps a
-        # positive signed area; reject that grown, inverted envelope too.
-        if geometry.shoelace_area(offset) > geometry.shoelace_area(ring):
-            raise EnvelopeError(
-                "setback envelope is empty: a setback is larger than half the parcel"
-            )
-        if geometry.ring_self_intersects(offset):
-            raise EnvelopeError(
-                "setback envelope splits into pieces; split the parcel first"
-            )
         offset_rings.append(offset)
 
     area = sum(geometry.shoelace_area(r) for r in offset_rings)

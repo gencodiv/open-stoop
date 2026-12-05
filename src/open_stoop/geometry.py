@@ -80,15 +80,21 @@ def _cross(o: Point, a: Point, b: Point) -> float:
 
 
 def signed_area(ring: Sequence[Point]) -> float:
-    """Shoelace area of a closed ring. Positive for counter-clockwise rings."""
+    """Shoelace area of a closed ring. Positive for counter-clockwise rings.
+
+    The products are computed on coordinates shifted by the first vertex, so
+    the sum stays accurate for rings far from the origin (a UTM parcel near
+    (668000, 4542000) would otherwise lose centimetres to cancellation).
+    """
     n = len(ring)
     if n < 3:
         return 0.0
+    x0, y0 = ring[0]
     total = 0.0
     for i in range(n - 1):
         x1, y1 = ring[i]
         x2, y2 = ring[i + 1]
-        total += x1 * y2 - x2 * y1
+        total += (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0)
     return total / 2.0
 
 
@@ -274,6 +280,15 @@ def rings_overlap(a: Sequence[Point], b: Sequence[Point]) -> bool:
     return False
 
 
+def points_equal(a: Point, b: Point, eps: float = EPS) -> bool:
+    return math.hypot(a[0] - b[0], a[1] - b[1]) <= eps
+
+
+def on_segment(a: Point, b: Point, p: Point, eps: float = EPS) -> bool:
+    """True when ``p`` lies on the closed segment ``a``-``b``."""
+    return _on_segment(a, b, p, eps)
+
+
 def _line_intersection(
     line1: tuple[float, float, float, float], line2: tuple[float, float, float, float]
 ) -> Point | None:
@@ -287,13 +302,95 @@ def _line_intersection(
     return (x1 + t * dx1, y1 + t * dy1)
 
 
+def _mitered_vertices(
+    lines: Sequence[tuple[float, float, float, float]]
+) -> list[Point]:
+    out: list[Point] = []
+    m = len(lines)
+    for i in range(m):
+        p = _line_intersection(lines[(i - 1) % m], lines[i])
+        if p is None:
+            raise ValueError("parallel adjacent offset edges")
+        out.append(p)
+    return out
+
+
+def _satisfies_halfplanes(
+    vertices: Sequence[Point],
+    lines: Sequence[tuple[float, float, float, float]],
+    diameter: float,
+) -> bool:
+    """True when every vertex lies on or inside every offset half-plane.
+
+    A mitered offset is the true inward offset of a convex ring only when no
+    offset edge is eliminated; an eliminated edge leaves its mitered vertices
+    outside some other offset half-plane. The tolerance scales with the ring
+    so float noise never counts as a violation, while a genuinely eliminated
+    edge (a setback past half a dimension) violates by metres.
+    """
+    for px, py, dx, dy in lines:
+        length = math.hypot(dx, dy)
+        tolerance = 1e-9 * length * max(1.0, diameter)
+        for vx, vy in vertices:
+            side = dx * (vy - py) - dy * (vx - px)
+            if side < -tolerance:
+                return False
+    return True
+
+
+def _clip_halfplane(
+    points: Sequence[Point], line: tuple[float, float, float, float]
+) -> list[Point]:
+    """Sutherland-Hodgman clip of a convex vertex list by one half-plane.
+
+    The half-plane's interior is the left side of the directed line
+    (cross of the direction with ``x - p`` non-negative), matching the
+    counter-clockwise offset lines.
+    """
+    px, py, dx, dy = line
+
+    def side(p: Point) -> float:
+        return dx * (p[1] - py) - dy * (p[0] - px)
+
+    out: list[Point] = []
+    n = len(points)
+    for i in range(n):
+        s = points[i - 1]
+        e = points[i]
+        ds = side(s)
+        de = side(e)
+        if de >= 0:
+            if ds < 0:
+                t = ds / (ds - de)
+                out.append((s[0] + t * (e[0] - s[0]), s[1] + t * (e[1] - s[1])))
+            out.append(e)
+        elif ds > 0:
+            t = ds / (ds - de)
+            out.append((s[0] + t * (e[0] - s[0]), s[1] + t * (e[1] - s[1])))
+    return out
+
+
+def _ring_diameter(points: Sequence[Point]) -> float:
+    best = 0.0
+    for i in range(len(points)):
+        for j in range(i + 1, len(points)):
+            best = max(best, math.hypot(points[i][0] - points[j][0], points[i][1] - points[j][1]))
+    return best
+
+
 def offset_ring_inward(ring: Sequence[Point], distances: Sequence[float]) -> Ring:
     """Offset a closed ring inward by one distance per edge.
 
     The ring is normalized to counter-clockwise first so inward normals point
-    into the polygon. The result is a closed ring. It is the caller's job to
-    reject a degenerate or self-intersecting result; this function only does
-    the mitered offset arithmetic.
+    into the polygon. The true inward offset of a convex ring is the
+    intersection of its per-edge offset half-planes. When no offset edge is
+    eliminated that intersection equals the mitered offset, which is returned
+    verbatim. When an edge is eliminated (a setback that eats a whole side,
+    or one past half a dimension) the mitered vertices fall outside the
+    half-planes and the exact intersection is computed by convex clipping
+    instead. An empty intersection raises ``ValueError``. The result is a
+    closed ring; a clipped ring starts at its lexicographically smallest
+    vertex for a stable output order.
     """
     pts = list(ring)
     dists = list(distances)
@@ -320,11 +417,32 @@ def offset_ring_inward(ring: Sequence[Point], distances: Sequence[float]) -> Rin
         d = dists[i]
         lines.append((x1 + d * nx, y1 + d * ny, dx, dy))
 
-    out: Ring = []
-    for i in range(m):
-        p = _line_intersection(lines[(i - 1) % m], lines[i])
-        if p is None:
-            raise ValueError("parallel adjacent offset edges")
-        out.append(p)
-    out.append(out[0])
-    return out
+    diameter = _ring_diameter(pts[:-1])
+    miters = _mitered_vertices(lines)
+    if _satisfies_halfplanes(miters, lines, diameter):
+        return miters + [miters[0]]
+
+    clipped = _clip_to_halfplanes(pts[:-1], lines)
+    scale = max(1.0, diameter)
+    deduped: list[Point] = []
+    for p in clipped:
+        if not deduped or not points_equal(deduped[-1], p, eps=1e-9 * scale):
+            deduped.append(p)
+    if len(deduped) > 1 and points_equal(deduped[0], deduped[-1], eps=1e-9 * scale):
+        deduped.pop()
+    if len(deduped) < 3 or abs(signed_area(deduped + [deduped[0]])) <= EPS:
+        raise ValueError("setbacks empty the envelope")
+    start = min(range(len(deduped)), key=lambda i: (deduped[i][0], deduped[i][1]))
+    out = deduped[start:] + deduped[:start]
+    return out + [out[0]]
+
+
+def _clip_to_halfplanes(
+    points: Sequence[Point], lines: Sequence[tuple[float, float, float, float]]
+) -> list[Point]:
+    clipped = list(points)
+    for line in lines:
+        if not clipped:
+            break
+        clipped = _clip_halfplane(clipped, line)
+    return clipped
