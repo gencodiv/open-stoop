@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "parcelmassing"
+version = "0.1.0"
+description = "Independent open-source parcel massing engine: compare buildable massings from setbacks, coverage, height and FAR in local planar metres"
+readme = "README.md"
+authors = [{ name = "gencodiv" }]
+requires-python = ">=3.10"
+keywords = ["zoning", "parcel", "massing", "FAR", "coverage", "setback", "urban", "planar"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: GIS",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+geo = ["pyproj>=3.4"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
