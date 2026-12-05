@@ -30,4 +30,4 @@ jobs:
           grep -q "gfa = 3000.00" family.txt
           parcelmassing compare fixtures/30x50.json --left slab --right tower > compare.txt
           grep -q "coverage+far" compare.txt
-          parcelmassing validate fixtures/bowtie.json; test $? -ne 0
+          if parcelmassing validate fixtures/bowtie.json; then echo "expected invalid parcel to fail"; exit 1; fi
