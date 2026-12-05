@@ -41,14 +41,16 @@ def test_no_setback_maximum_envelope_fails_coverage():
     assert reports["slab"].compliant is True
 
 
-def test_low_coverage_slab_fails_height():
+def test_low_coverage_slab_is_capped_by_height():
+    # The slab spends footprint first, but the storeys it stacks on that
+    # footprint are capped by Hmaks: 6 floors at 21 m, not 8 floors at 28 m.
     parcel, setbacks, zoning, _ = load_scenario(FIXTURES / "30x50-low-coverage.json")
     envelope = compute_envelope(parcel, setbacks)
     massings = generate_family(parcel, envelope, zoning)
     reports = {m.label: check_massing(m, parcel, envelope, zoning) for m in massings}
     slab = reports["slab"]
     assert slab.massing.footprint == pytest.approx(375.0)
-    assert slab.massing.floors == 8
-    assert slab.massing.height == pytest.approx(28.0)
-    assert slab.compliant is False
-    assert slab.binding == "height"
+    assert slab.massing.floors == 6
+    assert slab.massing.height == pytest.approx(21.0)
+    assert slab.compliant is True
+    assert slab.binding == "coverage+height"

@@ -13,12 +13,13 @@ import pytest
 
 from open_stoop.compliance import check_massing
 from open_stoop.envelope import compute_envelope
-from open_stoop.errors import EnvelopeError, FormatError, InfeasibleError
+from open_stoop.errors import EnvelopeError, FormatError, InfeasibleError, ParcelValidationError
 from open_stoop.generators import generate_family
 from open_stoop.io import load_scenario, to_geojson
 from open_stoop.model import Parcel, SetbackSpec, ZoningRules
 
 RECT = [(0.0, 0.0), (30.0, 0.0), (30.0, 50.0), (0.0, 50.0), (0.0, 0.0)]
+SECOND = [(100.0, 0.0), (130.0, 0.0), (130.0, 50.0), (100.0, 50.0), (100.0, 0.0)]
 RULES = ZoningRules(taks=0.40, kaks=2.00, hmaks=21.0, floor_height=3.5)
 
 
@@ -106,12 +107,14 @@ def test_disjoint_exterior_rings_accepted():
     assert parcel.area == 3000.0
 
 
-def test_infeasible_tower_does_not_suppress_family():
+def test_infeasible_members_do_not_suppress_the_family():
+    # hmaks below one floor makes the slab and the tower infeasible; the
+    # reference box must still report.
     parcel = _parcel()
-    rules = ZoningRules(taks=0.4, kaks=0.005, hmaks=42.0, floor_height=3.5)
+    rules = ZoningRules(taks=0.4, kaks=2.0, hmaks=2.0, floor_height=3.5)
     massings, _ = _family(parcel, SetbackSpec(uniform=5.0), rules)
     labels = [m.label for m in massings]
-    assert labels == ["maximum-envelope", "slab"]
+    assert labels == ["maximum-envelope"]
 
 
 def test_disjoint_exteriors_export_multipolygon():
@@ -176,3 +179,132 @@ def test_load_accepts_a_projected_metre_srid(tmp_path):
         _scenario_with_srid(tmp_path, "EPSG:32635")
     )
     assert cs.srid == "EPSG:32635"
+
+
+@pytest.mark.parametrize("distance", [26.0, 30.0, 40.0])
+def test_doubly_inverting_setback_is_empty(distance):
+    # A uniform setback past half of both parcel dimensions inverts the mitered
+    # offset twice; the half-plane intersection is empty and the engine must
+    # say so instead of returning a phantom envelope.
+    with pytest.raises(EnvelopeError):
+        compute_envelope(_parcel(), SetbackSpec(uniform=distance))
+
+
+def test_front_edge_survives_clockwise_normalization():
+    # Edge 0 of the input is the front. The clockwise and counter-clockwise
+    # spellings of one parcel start on the same physical front edge, so their
+    # envelopes under per-role setbacks must coincide.
+    cw = [(0.0, 0.0), (0.0, 50.0), (30.0, 50.0), (30.0, 0.0), (0.0, 0.0)]
+    ccw = [(0.0, 50.0), (0.0, 0.0), (30.0, 0.0), (30.0, 50.0), (0.0, 50.0)]
+    setbacks = SetbackSpec(front=5.0, side=3.0, rear=5.0)
+    env_cw = compute_envelope(Parcel.from_rings("cw", [cw]), setbacks)
+    env_ccw = compute_envelope(Parcel.from_rings("ccw", [ccw]), setbacks)
+    expected = {(5.0, 3.0), (25.0, 3.0), (25.0, 47.0), (5.0, 47.0)}
+    assert set(env_cw.rings[0][:-1]) == expected
+    assert set(env_ccw.rings[0][:-1]) == expected
+    assert env_cw.area == pytest.approx(880.0)
+
+
+def test_front_edge_survives_cyclic_collinear_removal():
+    # The ring starts on a collinear vertex of the front edge. Dropping that
+    # vertex must not rotate the edge roles.
+    ring = [(15.0, 0.0), (30.0, 0.0), (30.0, 50.0), (0.0, 50.0), (0.0, 0.0), (15.0, 0.0)]
+    setbacks = SetbackSpec(front=5.0, side=3.0, rear=5.0)
+    env = compute_envelope(Parcel.from_rings("p", [ring]), setbacks)
+    plain = compute_envelope(_parcel(), setbacks)
+    assert set(env.rings[0][:-1]) == set(plain.rings[0][:-1])
+    assert env.area == pytest.approx(960.0)
+
+
+def test_multipart_gfa_is_allocated_and_height_enforced():
+    parcel = Parcel.from_rings("two", [RECT, SECOND])
+    massings, envelope = _family(parcel, SetbackSpec(uniform=5.0))
+    reference = massings[0]
+    assert reference.label == "maximum-envelope"
+    assert len(reference.blocks) == 2
+    for block in reference.blocks:
+        assert block.floors == 3
+        assert block.height <= RULES.hmaks
+    assert reference.gfa == pytest.approx(4800.0)
+    assert reference.gfa <= RULES.kaks * parcel.area + 1e-6
+
+
+def test_slab_uses_coverage_far_and_height_together():
+    # TAKS 0.10 caps the footprint at 150 m²; Hmaks 7 caps the storeys at 2.
+    # The slab used to stack 20 floors to 70 m.
+    rules = ZoningRules(taks=0.10, kaks=2.00, hmaks=7.0, floor_height=3.5)
+    massings, envelope = _family(_parcel(), SetbackSpec(uniform=5.0), rules)
+    slab = next(m for m in massings if m.label == "slab")
+    assert slab.footprint == pytest.approx(150.0)
+    assert slab.floors == 2
+    assert slab.height <= rules.hmaks
+    assert slab.gfa <= rules.kaks * 1500.0 + 1e-6
+    report = check_massing(slab, _parcel(), envelope, rules)
+    assert report.compliant is True
+
+
+def test_tower_uses_coverage_far_and_height_together():
+    # TAKS 0.10 caps the tower footprint at 150 m²; it used to take 500 m².
+    rules = ZoningRules(taks=0.10, kaks=2.00, hmaks=21.0, floor_height=3.5)
+    massings, envelope = _family(_parcel(), SetbackSpec(uniform=5.0), rules)
+    tower = next(m for m in massings if m.label == "tower")
+    assert tower.footprint == pytest.approx(150.0)
+    assert tower.floors == 6
+    assert tower.gfa == pytest.approx(900.0)
+    report = check_massing(tower, _parcel(), envelope, rules)
+    assert report.compliant is True
+
+
+def test_tiny_far_still_generates_feasible_slab_and_tower():
+    # KAKS 0.005 leaves 7.5 m² of GFA. Both typologies shrink to fit instead
+    # of overshooting FAR or vanishing.
+    rules = ZoningRules(taks=0.40, kaks=0.005, hmaks=42.0, floor_height=3.5)
+    massings, envelope = _family(_parcel(), SetbackSpec(uniform=5.0), rules)
+    by_label = {m.label: m for m in massings}
+    assert set(by_label) == {"maximum-envelope", "slab", "tower"}
+    assert by_label["slab"].footprint == pytest.approx(7.5)
+    assert by_label["slab"].floors == 1
+    assert by_label["tower"].footprint == pytest.approx(0.625)
+    assert by_label["tower"].floors == 12
+    parcel = _parcel()
+    for label in ("slab", "tower"):
+        report = check_massing(by_label[label], parcel, envelope, rules)
+        assert report.compliant is True
+
+
+@pytest.mark.parametrize(
+    "kaks, expected_footprint",
+    [(0.0072, 0.9), (0.2392, 29.9)],
+)
+def test_tower_footprint_is_continuous(kaks, expected_footprint):
+    # The tower footprint is kaks * area / max_floors. Flooring it to an
+    # integer dropped sub-metre candidates entirely and shaved fractional
+    # ones down to the previous square metre.
+    rules = ZoningRules(taks=0.40, kaks=kaks, hmaks=42.0, floor_height=3.5)
+    massings, _ = _family(_parcel(), SetbackSpec(uniform=5.0), rules)
+    tower = next(m for m in massings if m.label == "tower")
+    assert tower.footprint == pytest.approx(expected_footprint)
+
+
+def test_shoelace_is_translation_stable_at_a_utm_origin():
+    ox, oy = 668000.0, 4542000.0
+    ring = [(x + ox, y + oy) for x, y in RECT]
+    parcel = Parcel.from_rings("utm", [ring])
+    assert parcel.area == pytest.approx(1500.0, abs=1e-6)
+    envelope = compute_envelope(parcel, SetbackSpec(uniform=4.9))
+    assert envelope.area == pytest.approx((30 - 9.8) * (50 - 9.8), abs=1e-6)
+
+
+def test_constructors_reject_non_finite_values():
+    with pytest.raises(ParcelValidationError):
+        Parcel.from_rings("inf", [[(0.0, 0.0), (30.0, 0.0), (30.0, float("inf")), (0.0, 50.0), (0.0, 0.0)]])
+    with pytest.raises(ParcelValidationError):
+        Parcel.from_rings("nan", [[(0.0, 0.0), (float("nan"), 0.0), (30.0, 50.0), (0.0, 50.0), (0.0, 0.0)]])
+    with pytest.raises(ValueError):
+        SetbackSpec(uniform=float("nan"))
+    with pytest.raises(ValueError):
+        SetbackSpec(front=float("inf"), side=3.0)
+    with pytest.raises(ValueError):
+        ZoningRules(taks=0.4, kaks=float("nan"), hmaks=21.0, floor_height=3.5)
+    with pytest.raises(ValueError):
+        ZoningRules(taks=0.4, kaks=2.0, hmaks=float("inf"), floor_height=3.5)
